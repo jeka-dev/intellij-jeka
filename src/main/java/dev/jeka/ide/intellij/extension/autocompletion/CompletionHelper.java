@@ -1,0 +1,206 @@
+package dev.jeka.ide.intellij.extension.autocompletion;
+
+import com.intellij.codeInsight.completion.CompletionResultSet;
+import com.intellij.codeInsight.completion.PrioritizedLookupElement;
+import com.intellij.codeInsight.lookup.LookupElement;
+import com.intellij.codeInsight.lookup.LookupElementBuilder;
+import com.intellij.icons.AllIcons;
+import com.intellij.openapi.diagnostic.Logger;
+import com.intellij.openapi.module.Module;
+import dev.jeka.core.api.depmanagement.JkCoordinateSearch;
+import dev.jeka.core.api.depmanagement.JkRepo;
+import dev.jeka.core.api.depmanagement.JkRepoSet;
+import dev.jeka.core.api.depmanagement.JkVersion;
+import dev.jeka.core.api.utils.JkUtilsString;
+import dev.jeka.core.tool.JkExternalToolApi;
+import dev.jeka.ide.intellij.common.ModuleHelper;
+import dev.jeka.ide.intellij.extension.toolwindow.explorer.tree.ExplorerTreeService;
+
+import java.nio.file.Path;
+import java.util.LinkedList;
+import java.util.List;
+import java.util.stream.Stream;
+
+public class CompletionHelper {
+
+    private static final Logger LOGGER = Logger.getInstance(ExplorerTreeService.class);
+
+
+    static String trimmedPrefix(String fullText, int pos) {
+        String separators = " \n";
+        return prefix(fullText, pos, separators).trim();
+    }
+
+    static String trimmedFullLine(String fullText, int pos) {
+        String separators = "\n";
+        return prefix(fullText, pos, separators);
+    }
+
+    private static String prefix(String fullText, int pos, String separators) {
+        int i = pos;
+        for (; i >= 0; i--) {
+            char c = fullText.charAt(i);
+            if (separators.contains(Character.toString(c))) {
+                break;
+            }
+        }
+        return fullText.substring(Math.max(0, i), pos + 1);
+    }
+
+    static String lastCharOfPreviousLine(String fullText, int pos) {
+        int i = pos;
+        for (; i >= 0; i--) {
+            char c = fullText.charAt(i);
+            if ("\n".contains(Character.toString(c))) {
+                break;
+            }
+        }
+        if (i <= 0) {
+            return "";
+        }
+        return fullText.substring(i-1, i);
+    }
+
+    static List<LookupElementBuilder> findVersions(Module module, String item)  {
+        Path rootDir = ModuleHelper.getModuleDirPath(module);
+        JkRepoSet repoSet = JkExternalToolApi.getDownloadRepos(rootDir);
+        final List<String> suggests = repoSet.findVersionsOf(item);
+        List<String> container = suggests.stream()
+                .sorted(JkVersion.VERSION_COMPARATOR.reversed())
+                .toList();
+        List<LookupElementBuilder> result = new LinkedList<>();
+        for (String fullResult : container ) {
+            LookupElementBuilder lookupElementBuilder = LookupElementBuilder
+                    .create(fullResult)
+                    .withIcon(AllIcons.Nodes.PpLibFolder);
+            result.add(lookupElementBuilder);
+        }
+        return result;
+    }
+
+    static List<LookupElementBuilder> findDependenciesVariants(Module module, String item) {
+        Path rootDir = ModuleHelper.getModuleDirPath(module);
+        JkRepoSet repoSet = JkExternalToolApi.getDownloadRepos(rootDir);
+        List<String> suggests = new LinkedList<>();
+        if (JkUtilsString.isBlank(item)) {
+            suggests = popularGroups();
+        } else {
+            boolean versionSearch = isVersionSearch(item);
+            for (JkRepo repo : repoSet.getRepos()) {
+                try {
+                    if (versionSearch) {
+                        String moduleId = extractModuleId(item);
+                        suggests = repo.findVersionsOf(moduleId).stream()
+                                .map(version -> item + version)
+                                .toList();
+                    } else {
+                        suggests = JkCoordinateSearch.of(repo)
+                                .setTimeout(10000)
+                                .setGroupOrNameCriteria(item)
+                                .search();
+                    }
+                    if (!suggests.isEmpty()) {
+                        break;
+                    }
+                } catch (Exception e) {
+                    LOGGER.debug("Fail to fetch dependencies for autocompletion proposal of " + item, e);
+                }
+            }
+
+        }
+        if (JkUtilsString.countOccurrence(item, ':') >= 2 && suggests.size() > 60) {  //limit versions count to 60
+            suggests = suggests.subList(0, 60);
+        }
+        List<LookupElementBuilder> result = new LinkedList<>();
+        for (String suggest : suggests) {
+            LookupElementBuilder lookupElementBuilder = LookupElementBuilder
+                    .create(sanitizeSuggest(item, suggest))
+                    .withIcon(AllIcons.Nodes.PpLibFolder);
+            result.add(lookupElementBuilder);
+        }
+        return result;
+    }
+
+    static void addElements(List<? extends LookupElement> result, List<? extends LookupElement> elements, int priority) {
+        for (int i = 0; i < elements.size(); i++) {
+            double finePriority = ((999d - i));
+            double priorityDetail = priority + finePriority; // higher priority for first elements
+            addElement(result, priorityDetail, elements.get(i));
+        }
+    }
+
+    static List<LookupElementBuilder> prioritized(List<? extends LookupElement> elements, int priority) {
+        List<LookupElementBuilder> result = new LinkedList<>();
+        addElements(result, elements, priority);
+        return result;
+    }
+
+    static void addElement(CompletionResultSet resultSet, int priority, LookupElement lookupElement) {
+        resultSet.addElement(PrioritizedLookupElement.withPriority(lookupElement, priority));
+    }
+
+    static void addElement(List result, double priority, LookupElement lookupElement) {
+        result.add(PrioritizedLookupElement.withPriority(lookupElement, priority));
+    }
+
+    static String cleanedPrefix(String fullLine, String prefix) {
+        String propName = JkUtilsString.substringBeforeFirst(fullLine, "=");
+        if (propName.isEmpty()) {
+            return prefix;
+        }
+        boolean prefixStartsWithPropName =  prefix.startsWith(propName + "=") && !prefix.startsWith(" ");
+        return  prefixStartsWithPropName ? JkUtilsString.substringAfterLast(prefix, propName + "=") : prefix;
+    }
+
+    private static List<String> popularGroups() {
+        List<String> result = new LinkedList<>();
+        result.add("dev.jeka:");
+        Stream.of(
+                "org.slf4j:",
+                "com.google.guava:",
+                "org.mockito:",
+                "commons-io:",
+                "ch.qos.logback:",
+                "org.apache.commons:",
+                "com.fasterxml.jackson.core:",
+                "org.jetbrain.kotlin:",
+                "com.google.code.gson:",
+                "log4j:",
+                "org.projectlombok:",
+                "javax.servlet:",
+                "org.assertj:",
+                "commons-lang:",
+                "org.springframework:",
+                "commons-codec:",
+                "org.junit.jupiter:",
+                "org.junit.jupiter:junit-jupiter:",
+                "org.junit.platform:junit-platform-launcher:",
+                "commons-logging:",
+                "org.springframework.boot:",
+                "org.springframework.boot:spring-boot-dependencies::pom:",
+                "com.h2database:",
+                "org.junit:",
+                "org.junit:junit-bom:"
+        ).sorted().forEach(result::add);
+        return result;
+    }
+
+    private static String sanitizeSuggest(String searchItem, String rawSuggest) {
+        if (JkUtilsString.countOccurrence(searchItem, ':') <= 2) {
+            return rawSuggest;
+        }
+        String version = JkUtilsString.substringAfterLast(rawSuggest, ":");
+        return searchItem + version;
+    }
+
+    static boolean isVersionSearch(String item) {
+        return JkUtilsString.countOccurrence(item, ':') >= 2;
+    }
+
+    private static String extractModuleId(String item) {
+        int firstColonIndex = item.indexOf(':');
+        int secondColonIndex = item.indexOf(':', firstColonIndex + 1);
+        return item.substring(0, secondColonIndex);
+
+    }
+}

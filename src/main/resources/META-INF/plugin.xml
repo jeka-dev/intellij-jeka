@@ -1,0 +1,195 @@
+<idea-plugin>
+    <id>dev.jeka.ide</id>
+    <name>JeKa</name>
+    <vendor email="support@jeka.devr" url="https://jeka.dev">JeKa Community</vendor>
+
+    <!--
+   The plugin may be registered with or without 'optional' attribute. The default value is "false".
+   With optional attribute the IDE will not insist on a license on startup and plugin will be loaded.
+   Instead, it is up to plugin to decide what functionality requires a license.
+   When 'paid' functionality is called, plugin can check if the license is obtained and if not, request to enter one.
+   Just comment the 'optional' attribute to have IDE always require license for the plugin.
+  -->
+
+    <!--Release Version is formatted as YYMMX, where X is incremental -->
+    <!--
+    <product-descriptor code="PJEKADEV" release-date="20240606" release-version="26061" optional="true"/>
+    -->
+
+    <description><![CDATA[
+       Plugin providing support for <a href="https://jeka.dev">JeKa Build Tool</a>.
+       This plugin is currently in Beta.
+       <br/>
+       Basic functionalities :
+        <ul>
+            <li>Project wizard</li>
+            <li>Intellij Synchronization</li>
+            <li>Shortcuts to run/debug JeKa Methods within IDE</li>
+            <li>Run Configurations</li>
+            <li>Tool Window providing KBean exploration and dependency trees</li>
+      </ul>
+      <br/>
+       Code completion features:
+        <ul>
+           <li>Code Completion in jeka.properties file</li>
+           <li>Code Completion in Run Configuration command editor</li>
+           <li>Code Completion in Java code for editing dependency coordinates or versions</li>
+           <li>Code Completion in dependencies.txt or jeka.project.deps file</li>
+      </ul>
+      <br/>
+      See <a href="https://github.com/jeka-dev/ide-intellij-support">Support on Github</a>
+      ]]>
+    </description>
+
+    <change-notes>
+    <![CDATA[
+       <b>2611.3.0</b>
+       <ul>
+        <li>JeKa is a build system of the <i>Java</i> and <i>Kotlin</i> new project wizards, beside Maven and Gradle</li>
+        <li>Kotlin projects and Spring Boot Kotlin projects can be created</li>
+        <li>Templates are reworded, with a <i>Simple layout</i> option for project templates</li>
+        <li>Jeka tool window shows the dependency trees of each module: compile, runtime, test and jeka-src
+            for project modules, runtime and full for base ones</li>
+        <li>Jeka tool window shows multi-value KBean fields, as <i>kotlin.preset</i></li>
+        <li>Multi-value keys of <i>jeka.properties</i>, as <i>@kotlin.preset.0</i>, are no longer flagged as unresolved</li>
+        <li>Opening a project that is not a JeKa one no longer runs JeKa, and a missing JeKa installation
+            is reported instead of failing</li>
+      </ul>
+    ]]>
+    </change-notes>
+
+    <depends>com.intellij.modules.platform</depends>
+    <depends>com.intellij.modules.java</depends>
+    <depends>org.jetbrains.kotlin</depends>
+    <depends>com.intellij.modules.spellchecker</depends>
+
+    <actions>
+        <action
+                id="JEKA_SYNC_IML"
+                text="Sync Jeka changes"
+                icon="AllIcons.Actions.BuildLoadChanges"
+                class="dev.jeka.ide.intellij.extension.action.SyncAction">
+            <add-to-group group-id="EditorPopupMenu" anchor="first"/>
+            <add-to-group group-id="ProjectViewPopupMenu" anchor="first"/>
+        </action>
+        <action
+                text="Go to KBean source"
+                icon="JekaIcons.KBEAN"
+                class="dev.jeka.ide.intellij.extension.action.GotoKBeanAction">
+            <add-to-group group-id="ProjectViewPopupMenu" anchor="first"/>
+        </action>
+        <action
+                id="JEKA_SCAFFOLD"
+                text="Scaffold ..."
+                icon="JekaIcons.JEKA_GROUP_ACTION"
+                class="dev.jeka.ide.intellij.extension.action.ScaffoldAction">
+            <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
+        </action>
+
+
+    </actions>
+
+    <extensions defaultExtensionNs="com.intellij">
+
+        <iconProvider implementation="dev.jeka.ide.intellij.extension.JekaIconProvider" order="first"/>
+
+        <pathMacroContributor implementation="dev.jeka.ide.intellij.extension.JekaPathMacroContributor"/>
+
+        <applicationService
+                serviceImplementation="dev.jeka.ide.intellij.extension.JekaApplicationSettingsConfigurable$State"/>
+
+        <projectService
+                serviceImplementation="dev.jeka.ide.intellij.extension.JekaSyncFloatingIconService"/>
+
+        <applicationConfigurable
+            parentId="build.tools"
+            instance="dev.jeka.ide.intellij.extension.JekaApplicationSettingsConfigurable"
+            id="dev.jeka.ide.intellij.extension.JekaApplicationSettingsConfigurable"
+
+            displayName="Jeka"/>
+
+        <runLineMarkerContributor language="JAVA"
+                                  implementationClass="dev.jeka.ide.intellij.extension.JekaRunLineMarkerContributor"/>
+
+        <runLineMarkerContributor language="kotlin"
+                                  implementationClass="dev.jeka.ide.intellij.extension.JekaRunLineMarkerContributorForKotlin"/>
+
+        <runLineMarkerContributor language="Properties"
+                                  implementationClass="dev.jeka.ide.intellij.extension.JekaRunLineMarkerContributorForProperties"/>
+
+        <moduleBuilder builderClass="dev.jeka.ide.intellij.extension.projectwizard.JekaModuleBuilder"/>
+
+        <newProjectWizard.java.buildSystem
+                implementation="dev.jeka.ide.intellij.extension.projectwizard.JekaJavaNewProjectWizard"/>
+
+        <newProjectWizard.kotlin.buildSystem
+                implementation="dev.jeka.ide.intellij.extension.projectwizard.JekaKotlinNewProjectWizard"/>
+
+        <completion.contributor
+                implementationClass="dev.jeka.ide.intellij.extension.autocompletion.JavaCodeDependenciesCompletionContributor"
+                language="JAVA"
+        />
+
+        <completion.contributor
+                order="first"
+                implementationClass="dev.jeka.ide.intellij.extension.autocompletion.DependenciesTxtCompletionContributor"
+                language="TEXT"
+        />
+
+        <completion.contributor
+                order="first"
+                implementationClass="dev.jeka.ide.intellij.extension.autocompletion.JekaPropertiesContributor"
+                language="Properties"
+        />
+
+        <psi.referenceContributor
+                language="Properties"
+                implementation="dev.jeka.ide.intellij.extension.PropertyReferenceContributor"
+        />
+
+        <annotator
+                language="Properties"
+                implementationClass="dev.jeka.ide.intellij.extension.JekaPropertyNavigableKeyAnnotator"/>
+
+
+        <configurationType implementation="dev.jeka.ide.intellij.extension.runconfiguration.JekaRunConfigurationType"/>
+
+        <toolWindow factoryClass="dev.jeka.ide.intellij.extension.toolwindow.explorer.JekaExplorerToolWindowFactory"
+                    id="Jeka"
+                    anchor="right"
+                    icon="/icons/tool_window.svg"
+        />
+
+        <toolWindow factoryClass="dev.jeka.ide.intellij.extension.toolwindow.JekaConsoleToolWindowFactory"
+                    id="Jeka console"
+                    anchor="bottom"
+                    icon="/icons/tool_window_console.svg"
+                    doNotActivateOnStart="true"
+                    canCloseContents="false"
+        />
+
+
+        <notificationGroup id="jeka.notifGroup"
+                           displayType="BALLOON"/>
+
+        <postStartupActivity
+                implementation="dev.jeka.ide.intellij.extension.JekaProjectPostStartupActivity" />
+
+        <fileType
+                name="Jeka project dependencies"
+                implementationClass="dev.jeka.ide.intellij.extension.filetype.DependenciesTxtFileType"
+                patterns="dependencies.txt;jeka.project.deps"
+        />
+
+        <spellchecker.support
+                order="first"
+                language="Properties"
+                implementationClass="dev.jeka.ide.intellij.extension.JekaPropertiesSpellcheckingStrategy"/>
+
+    </extensions>
+
+    <extensions defaultExtensionNs="org.jetbrains.kotlin">
+        <supportsKotlinPluginMode supportsK1="true" supportsK2="true"/>
+    </extensions>
+
+</idea-plugin>
