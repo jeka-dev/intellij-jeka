@@ -44,7 +44,7 @@ The *Jeka* tool window, on the right, shows each JeKa module with:
 
 Double-click a method or a command to run it. Right-click to run, debug, or run with extra arguments.
 
-![Jeka tool window](media/screenshot/tool-window.png)
+![Jeka tool window with KBeans and dependency trees](media/screenshot/tool-window-deps.png)
 
 JeKa output goes to the *Jeka console* tool window, at the bottom.
 
