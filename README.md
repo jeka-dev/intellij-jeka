@@ -24,6 +24,8 @@ Templates cover plain Java/Kotlin projects, Spring Boot (Java or Kotlin), base (
 A *Simple layout* option is available for project templates.
 You can edit the templates or add your own.
 
+![JeKa as build system in the New Project wizard](media/screenshot/wizard.png)
+
 To add JeKa to an existing folder or module, right-click it in the Project view and choose **Scaffold ...**.
 
 ### IntelliJ synchronization
