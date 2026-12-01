@@ -45,7 +45,7 @@ The plugin does not model JeKa projects itself. It **shells out to the `jeka` CL
 - The JeKa core API (`dev.jeka.core.*`, e.g. `JkExternalToolApi`, `JkConstants`, `JkProperties`) is used in-process to read properties, locate iml files and query versions. It does not run builds.
 
 Package layout under `dev.jeka.ide.intellij`:
-- `extension/`: IntelliJ extension-point implementations: actions, completion contributors (Java dependency coordinates, `dependencies.txt`/`jeka.project.deps`, `jeka.properties`, run-config command line), run-line markers for Java/Kotlin/Properties, the `Jeka` run configuration type, the project wizard (`JekaModuleBuilder`), and tool windows (KBean explorer tree + console).
+- `extension/`: IntelliJ extension-point implementations: actions, completion contributors (Java dependency coordinates, `jeka.project.deps`, `jeka.properties`, run-config command line), run-line markers for Java/Kotlin/Properties, the `Jeka` run configuration type, the project wizard (`JekaModuleBuilder`), and tool windows (KBean explorer tree + console).
 - `common/`: stateless helpers, mostly PSI utilities (`Psi*Helper`) for finding KBeans and their methods/fields, plus module/SDK/distribution helpers.
 - `panel/`: Swing forms for the run/scaffold dialogs, settings and scaffold templates.
 - `src/main/java/icons/JekaIcons`: icon constants referenced from `plugin.xml` as `JekaIcons.*`.

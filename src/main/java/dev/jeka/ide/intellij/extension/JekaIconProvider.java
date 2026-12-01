@@ -29,9 +29,7 @@ public class JekaIconProvider extends IconProvider {
         if (virtualFile != null && virtualFile.getName().equals(JkConstants.PROPERTIES_FILE)) {
             return JekaIcons.JEKA_PROPERTIES;
         }
-        if (virtualFile != null && (virtualFile.getName().equals("dependencies.txt")
-                || virtualFile.getName().equals("jeka.project.deps")
-                || virtualFile.getName().equals(JkProject.PROJECT_DEPENDENCIES_FILE))) {
+        if (virtualFile != null && virtualFile.getName().equals(JkProject.PROJECT_DEPENDENCIES_FILE)) {
             return JekaIcons.DEPENDENCIES_TXT;
         }
         if (element instanceof KtClass) {

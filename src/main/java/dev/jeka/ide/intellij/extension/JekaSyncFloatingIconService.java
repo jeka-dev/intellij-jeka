@@ -29,7 +29,6 @@ public class JekaSyncFloatingIconService implements Disposable {
 
     private static final List<String> SYNC_FILES = List.of(
             JkConstants.PROPERTIES_FILE,
-            "dependencies.txt",
             "jeka.project.deps"
     );
 

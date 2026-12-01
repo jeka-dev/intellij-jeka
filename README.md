@@ -33,7 +33,7 @@ To add JeKa to an existing folder or module, right-click it in the Project view 
 JeKa computes the module dependencies and generates the `.iml` files, and the plugin registers them in the project.
 
 * Choose **Sync Jeka changes** in the editor or Project view context menu.
-* A floating sync button appears in `jeka.properties`, `dependencies.txt` and `jeka.project.deps` when they are edited.
+* A floating sync button appears in `jeka.properties` and `jeka.project.deps` when they are edited.
 * Multi-module layouts, declared with `_jeka.child-bases`, are synchronized from the parent base.
 
 ### Jeka tool window
@@ -66,15 +66,15 @@ Gutter icons and the tool window create these configurations for you.
 
 ### Code completion
 
-**Dependency coordinates in Java code**, in `@JkDep` (or the legacy `@JkInjectClasspath`) and wherever JeKa expects coordinates (`@JkDepSuggest`), completed from Maven Central:
+**Dependency coordinates in Java code**, in `@JkDep` and wherever JeKa expects coordinates (`@JkDepSuggest`), completed from Maven Central:
 
 ![Completion of dependency coordinates in Java code](media/screenshot/completion-code-annotation.png)
 
-**`dependencies.txt` and `jeka.project.deps` files**, for group ids, artifact ids and versions:
+**`jeka.project.deps` files**, for group ids, artifact ids and versions:
 
-![Completion in dependencies.txt](media/screenshot/completion-dependencies.png)
+![Completion in jeka.project.deps](media/screenshot/completion-dependencies.png)
 
-**`jeka.properties`**, for KBean property keys and for dependency coordinates and versions (for example `jeka.inject.classpath`):
+**`jeka.properties`**, for KBean property keys and for dependency coordinates and versions (for example `jeka.classpath`):
 
 ![Completion in jeka.properties](media/screenshot/completion-properties-deps.png)
 

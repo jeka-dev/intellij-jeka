@@ -24,9 +24,6 @@ import static com.intellij.patterns.PlatformPatterns.psiElement;
 
 public class JavaCodeDependenciesCompletionContributor extends CompletionContributor {
 
-    // Deprecated in JeKa (replaced by @JkDep) but still found in existing build code.
-    private static final String LEGACY_INJECT_CLASSPATH_ANNOTATION = "dev.jeka.core.tool.JkInjectClasspath";
-
     public JavaCodeDependenciesCompletionContributor() {
 
         // Add completion in Java code
@@ -61,8 +58,7 @@ public class JavaCodeDependenciesCompletionContributor extends CompletionContrib
                         PsiElement psiMethodParent = psiMethod.getParent();
                         if (psiMethodParent instanceof PsiClass psiClass) {
                             return psiClass.isAnnotationType() &&
-                                    (LEGACY_INJECT_CLASSPATH_ANNOTATION.equals(psiClass.getQualifiedName()) ||
-                                          JkDep.class.getName().equals(psiClass.getQualifiedName())  );
+                                    JkDep.class.getName().equals(psiClass.getQualifiedName());
                         }
                     }
                     return false;

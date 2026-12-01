@@ -201,7 +201,7 @@ public class JekaPropertiesContributor extends CompletionContributor {
             Module module = ModuleUtil.findModuleForFile(parameters.getOriginalFile());
             ModuleLookups moduleLookups = ModuleLookups.of(module);
 
-            // suggest for jeka.default.kbean
+            // suggest for jeka.kbean.default
             if (!propertyContext.isCursorOnKey() && JkConstants.KBEAN_DEFAULT_PROP.equals(propertyContext.fullKey())) {
                 for (PsiClass psiClass : PsiClassHelper.findAllKBeanClasses(module)) {
                     String className = psiClass.getQualifiedName();

@@ -28,7 +28,7 @@ public class DependenciesTxtCompletionContributor extends CompletionContributor 
                 if (psiFile == null) {
                     return false;
                 }
-                return List.of("dependencies.txt", "jeka.project.deps").contains(psiFile.getName());
+                return "jeka.project.deps".equals(psiFile.getName());
             }
         });
 

@@ -38,7 +38,6 @@ public class SyncAction extends AnAction {
 
     private static final List<String> RESYNC_FILES = List.of(
             JkConstants.PROPERTIES_FILE,
-            JkProject.DEPENDENCIES_TXT_FILE,
             JkProject.PROJECT_DEPENDENCIES_FILE);
 
     @Override
@@ -212,7 +211,6 @@ public class SyncAction extends AnAction {
         }
         return FileHelper.isInJekaSrcFile(module, selectedFile)
                 || selectedFile.getName().equals(JkConstants.PROPERTIES_FILE)
-                || selectedFile.getName().equals(JkProject.DEPENDENCIES_TXT_FILE)
                 || selectedFile.getName().equals(JkProject.PROJECT_DEPENDENCIES_FILE);
     }
 

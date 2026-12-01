@@ -52,7 +52,7 @@ public final class ExplorerTreeService implements Disposable {
 
     // Files declaring dependencies, besides code in jeka-src
     private static final Set<String> DEPENDENCY_FILES = Set.of(JkConstants.PROPERTIES_FILE,
-            JkProject.PROJECT_DEPENDENCIES_FILE, JkProject.DEPENDENCIES_TXT_FILE);
+            JkProject.PROJECT_DEPENDENCIES_FILE);
 
     private final Project project;
 
@@ -196,7 +196,7 @@ public final class ExplorerTreeService implements Disposable {
     }
 
     // Returns the changed file if it may declare KBeans or dependencies: Java or Kotlin files located
-    // in a 'jeka-src' dir, jeka.properties, jeka.project.deps or dependencies.txt files. Returns null otherwise.
+    // in a 'jeka-src' dir, jeka.properties or jeka.project.deps files. Returns null otherwise.
     private static VirtualFile relevantFile(PsiTreeChangeEvent event) {
         PsiFile psiFile = event.getFile();
         if (psiFile == null && event.getChild() instanceof PsiFile childFile) {

@@ -34,7 +34,7 @@
            <li>Code Completion in jeka.properties file</li>
            <li>Code Completion in Run Configuration command editor</li>
            <li>Code Completion in Java code for editing dependency coordinates or versions</li>
-           <li>Code Completion in dependencies.txt or jeka.project.deps file</li>
+           <li>Code Completion in jeka.project.deps file</li>
       </ul>
       <br/>
       See <a href="https://github.com/jeka-dev/ide-intellij-support">Support on Github</a>
@@ -178,7 +178,7 @@
         <fileType
                 name="Jeka project dependencies"
                 implementationClass="dev.jeka.ide.intellij.extension.filetype.DependenciesTxtFileType"
-                patterns="dependencies.txt;jeka.project.deps"
+                patterns="jeka.project.deps"
         />
 
         <spellchecker.support
