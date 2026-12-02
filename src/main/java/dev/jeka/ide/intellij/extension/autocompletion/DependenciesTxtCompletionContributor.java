@@ -2,7 +2,6 @@ package dev.jeka.ide.intellij.extension.autocompletion;
 
 import com.intellij.codeInsight.completion.*;
 import com.intellij.codeInsight.lookup.LookupElementBuilder;
-import com.intellij.icons.AllIcons;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.module.Module;
 import com.intellij.openapi.module.ModuleUtil;
@@ -15,7 +14,6 @@ import com.intellij.psi.PsiPlainText;
 import com.intellij.util.ProcessingContext;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.ArrayList;
 import java.util.List;
 
 public class DependenciesTxtCompletionContributor extends CompletionContributor {
@@ -93,17 +91,8 @@ public class DependenciesTxtCompletionContributor extends CompletionContributor 
                 }
                 lastQueryTime = newQueryTime;
             }
-            // A '@' can only start the '@pom' suffix: there is nothing to look up in the repositories.
-            List<LookupElementBuilder> lookupElements = new ArrayList<>(prefix.contains("@")
-                    ? List.of()
-                    : CompletionHelper.findDependenciesVariants(module, prefix));
-            String atPom = CompletionHelper.atPomVariant(prefix);
-            if (atPom != null) {
-                lookupElements.add(0, LookupElementBuilder.create(atPom)
-                        .withIcon(AllIcons.Nodes.PpLibFolder)
-                        .withTailText("  Import as BOM", true));
-            }
-            lookupElements = CompletionHelper.replacingCoordinateTail(lookupElements);
+            List<LookupElementBuilder> lookupElements = CompletionHelper.replacingCoordinateTail(
+                    CompletionHelper.findDependenciesVariantsWithAtPom(module, prefix));
 
             List<LookupElementBuilder> prioritized = CompletionHelper.prioritized(lookupElements, 100);
             ApplicationManager.getApplication().executeOnPooledThread(() -> {

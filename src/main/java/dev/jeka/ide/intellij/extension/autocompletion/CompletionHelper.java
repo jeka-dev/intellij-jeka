@@ -79,6 +79,23 @@ public class CompletionHelper {
         return base + AT_POM;
     }
 
+    /**
+     * Finds the dependency suggestions for the given prefix, preceded by its {@code @pom} variant when it has one.
+     * A '@' can only start the {@code @pom} suffix, so the repositories are not queried in that case.
+     */
+    static List<LookupElementBuilder> findDependenciesVariantsWithAtPom(Module module, String prefix) {
+        List<LookupElementBuilder> result = new LinkedList<>(prefix.contains("@")
+                ? List.of()
+                : findDependenciesVariants(module, prefix));
+        String atPom = atPomVariant(prefix);
+        if (atPom != null) {
+            result.add(0, LookupElementBuilder.create(atPom)
+                    .withIcon(AllIcons.Nodes.PpLibFolder)
+                    .withTailText("  Import as BOM", true));
+        }
+        return result;
+    }
+
     static String trimmedPrefix(String fullText, int pos) {
         String separators = " \n";
         return prefix(fullText, pos, separators).trim();
