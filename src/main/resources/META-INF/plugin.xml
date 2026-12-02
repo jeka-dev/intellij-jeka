@@ -151,6 +151,14 @@
                 language="Properties"
                 implementationClass="dev.jeka.ide.intellij.extension.JekaPropertyNavigableKeyAnnotator"/>
 
+        <!-- Underlines dependency coordinates not found in the download repositories -->
+        <externalAnnotator
+                language="TEXT"
+                implementationClass="dev.jeka.ide.intellij.extension.depcheck.DependencyCoordinateAnnotator"/>
+        <externalAnnotator
+                language="JAVA"
+                implementationClass="dev.jeka.ide.intellij.extension.depcheck.DependencyCoordinateAnnotator"/>
+
 
         <configurationType implementation="dev.jeka.ide.intellij.extension.runconfiguration.JekaRunConfigurationType"/>
 

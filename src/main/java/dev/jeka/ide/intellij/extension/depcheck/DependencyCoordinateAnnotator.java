@@ -1,0 +1,183 @@
+package dev.jeka.ide.intellij.extension.depcheck;
+
+import com.intellij.lang.annotation.AnnotationHolder;
+import com.intellij.lang.annotation.ExternalAnnotator;
+import com.intellij.lang.annotation.HighlightSeverity;
+import com.intellij.openapi.module.Module;
+import com.intellij.openapi.module.ModuleUtil;
+import com.intellij.openapi.progress.ProgressManager;
+import com.intellij.openapi.util.TextRange;
+import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.psi.PsiAnnotation;
+import com.intellij.psi.PsiAnnotationMemberValue;
+import com.intellij.psi.PsiFile;
+import com.intellij.psi.PsiJavaFile;
+import com.intellij.psi.PsiLiteralExpression;
+import com.intellij.psi.util.PsiTreeUtil;
+import dev.jeka.core.api.depmanagement.JkRepo;
+import dev.jeka.core.api.depmanagement.JkRepoSet;
+import dev.jeka.core.tool.JkDep;
+import dev.jeka.core.tool.JkExternalToolApi;
+import dev.jeka.ide.intellij.common.ModuleHelper;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+/**
+ * Underlines the dependency coordinates of {@code jeka.project.deps} files and {@code @JkDep} annotations
+ * whose module or version can't be found in the download repositories.
+ * The repositories are queried in the background, after the editor settles.
+ */
+public class DependencyCoordinateAnnotator
+        extends ExternalAnnotator<DependencyCoordinateAnnotator.Info, List<DependencyCoordinateAnnotator.Problem>> {
+
+    private static final String DEPS_FILE = "jeka.project.deps";
+
+    record Candidate(TextRange range, CheckedCoordinate coordinate) {
+    }
+
+    record Info(Path baseDir, List<Candidate> candidates) {
+    }
+
+    record Problem(TextRange range, String message) {
+    }
+
+    @Override
+    public @Nullable Info collectInformation(@NotNull PsiFile file) {
+        final List<Candidate> candidates;
+        if (DEPS_FILE.equals(file.getName())) {
+            candidates = inDepsFile(file.getText());
+        } else if (file instanceof PsiJavaFile) {
+            candidates = inJkDepAnnotations(file);
+        } else {
+            return null;
+        }
+        if (candidates.isEmpty()) {
+            return null;
+        }
+        Path baseDir = baseDir(file);
+        return baseDir == null ? null : new Info(baseDir, candidates);
+    }
+
+    @Override
+    public @Nullable List<Problem> doAnnotate(Info info) {
+        JkRepoSet repos;
+        try {
+            repos = JkExternalToolApi.getDownloadRepos(info.baseDir());
+        } catch (RuntimeException e) {
+            return List.of();
+        }
+        String repoUrls = repos.getRepos().stream()
+                .map(JkRepo::getUrl)
+                .map(String::valueOf)
+                .collect(Collectors.joining(", "));
+        Map<String, RepoModuleLookup.Result> results = new HashMap<>();
+        List<Problem> problems = new ArrayList<>();
+        for (Candidate candidate : info.candidates()) {
+            ProgressManager.checkCanceled();
+            CheckedCoordinate coordinate = candidate.coordinate();
+            RepoModuleLookup.Result result = results.computeIfAbsent(coordinate.moduleId(),
+                    moduleId -> RepoModuleLookup.lookup(repos, moduleId));
+            if (result.moduleMissing()) {
+                problems.add(new Problem(candidate.range(), "Module '" + coordinate.moduleId()
+                        + "' not found in the download repositories (" + repoUrls + ")"));
+            } else if (coordinate.version() != null && result.versionMissing(coordinate.version())) {
+                TextRange versionRange = TextRange.from(
+                        candidate.range().getStartOffset() + coordinate.versionStart(),
+                        coordinate.version().length());
+                problems.add(new Problem(versionRange, "Version '" + coordinate.version() + "' of '"
+                        + coordinate.moduleId() + "' not found in the download repositories (" + repoUrls + ")"));
+            }
+        }
+        return problems;
+    }
+
+    @Override
+    public void apply(@NotNull PsiFile file, List<Problem> problems, @NotNull AnnotationHolder holder) {
+        if (problems == null) {
+            return;
+        }
+        int length = file.getTextLength();
+        for (Problem problem : problems) {
+            if (problem.range().getEndOffset() > length) {
+                continue;
+            }
+            holder.newAnnotation(HighlightSeverity.WARNING, problem.message())
+                    .range(problem.range())
+                    .create();
+        }
+    }
+
+    /**
+     * Finds the coordinates declared in a jeka.project.deps file, following the rules of JeKa's
+     * {@code JkDependenciesTxt}: '#' starts a comment, '[...]' is a section header, and lines starting
+     * with '!' are exclusions, which are not checked.
+     */
+    static List<Candidate> inDepsFile(String text) {
+        List<Candidate> result = new ArrayList<>();
+        int lineStart = 0;
+        while (lineStart <= text.length()) {
+            int lineEnd = text.indexOf('\n', lineStart);
+            if (lineEnd < 0) {
+                lineEnd = text.length();
+            }
+            String line = text.substring(lineStart, lineEnd);
+            int hash = line.indexOf('#');
+            String content = hash >= 0 ? line.substring(0, hash) : line;
+            String trimmed = content.trim();
+            if (!trimmed.isEmpty() && !trimmed.startsWith("[") && !trimmed.startsWith("!")
+                    && !trimmed.startsWith("-")) {
+                CheckedCoordinate coordinate = CheckedCoordinate.parse(trimmed);
+                if (coordinate != null) {
+                    int start = lineStart + content.indexOf(trimmed);
+                    result.add(new Candidate(TextRange.from(start, trimmed.length()), coordinate));
+                }
+            }
+            lineStart = lineEnd + 1;
+        }
+        return result;
+    }
+
+    private static List<Candidate> inJkDepAnnotations(PsiFile file) {
+        List<Candidate> result = new ArrayList<>();
+        for (PsiAnnotation annotation : PsiTreeUtil.findChildrenOfType(file, PsiAnnotation.class)) {
+            if (!JkDep.class.getName().equals(annotation.getQualifiedName())) {
+                continue;
+            }
+            PsiAnnotationMemberValue value = annotation.findDeclaredAttributeValue("value");
+            if (!(value instanceof PsiLiteralExpression literal) || !(literal.getValue() instanceof String text)) {
+                continue;
+            }
+            // Skip literals with escapes, whose text offsets don't match their value.
+            if (!literal.getText().equals("\"" + text + "\"")) {
+                continue;
+            }
+            CheckedCoordinate coordinate = CheckedCoordinate.parse(text);
+            if (coordinate != null) {
+                int start = literal.getTextRange().getStartOffset() + 1;
+                result.add(new Candidate(TextRange.from(start, text.length()), coordinate));
+            }
+        }
+        return result;
+    }
+
+    // The repositories are configured in the jeka.properties of the base dir.
+    private static Path baseDir(PsiFile file) {
+        VirtualFile virtualFile = file.getOriginalFile().getVirtualFile();
+        if (virtualFile == null) {
+            return null;
+        }
+        if (DEPS_FILE.equals(file.getName())) {
+            VirtualFile parent = virtualFile.getParent();
+            return parent == null ? null : parent.toNioPath();
+        }
+        Module module = ModuleUtil.findModuleForFile(virtualFile, file.getProject());
+        return module == null ? null : ModuleHelper.getModuleDirPath(module);
+    }
+}
