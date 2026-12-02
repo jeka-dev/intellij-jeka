@@ -65,6 +65,24 @@ class DependencyCoordinateCheckTest {
     }
 
     @Test
+    void inDepsComment_findsCoordinateWithItsOffset() {
+        String comment = "//DEPS   org.foo:bar:1.0  ";
+        DependencyCoordinateAnnotator.Candidate candidate = DependencyCoordinateAnnotator.inDepsComment(comment, 100);
+
+        assertNotNull(candidate);
+        assertEquals("org.foo:bar:1.0", candidate.range().shiftLeft(100).substring(comment));
+        assertEquals("1.0", candidate.coordinate().version());
+    }
+
+    @Test
+    void inDepsComment_ignoresOtherComments() {
+        assertNull(DependencyCoordinateAnnotator.inDepsComment("// org.foo:bar:1.0", 0));
+        assertNull(DependencyCoordinateAnnotator.inDepsComment("//DEPS", 0));
+        assertNull(DependencyCoordinateAnnotator.inDepsComment("//DEPS libs/foo.jar", 0));
+        assertNull(DependencyCoordinateAnnotator.inDepsComment("/* //DEPS org.foo:bar:1.0 */", 0));
+    }
+
+    @Test
     void result_flagsMissingOnlyWhenEveryRepositoryAnswered() {
         RepoModuleLookup.Result found = new RepoModuleLookup.Result(Set.of("1.0", "2.0"), true);
         assertFalse(found.moduleMissing());

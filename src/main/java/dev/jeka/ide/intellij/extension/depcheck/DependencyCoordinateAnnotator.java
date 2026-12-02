@@ -10,6 +10,7 @@ import com.intellij.openapi.util.TextRange;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiAnnotation;
 import com.intellij.psi.PsiAnnotationMemberValue;
+import com.intellij.psi.PsiComment;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiJavaFile;
 import com.intellij.psi.PsiLiteralExpression;
@@ -30,8 +31,8 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
- * Underlines the dependency coordinates of {@code jeka.project.deps} files and {@code @JkDep} annotations
- * whose module or version can't be found in the download repositories.
+ * Underlines the dependency coordinates of {@code jeka.project.deps} files, {@code @JkDep} annotations and
+ * {@code //DEPS} comments whose module or version can't be found in the download repositories.
  * The repositories are queried in the background, after the editor settles.
  */
 public class DependencyCoordinateAnnotator
@@ -54,7 +55,7 @@ public class DependencyCoordinateAnnotator
         if (DEPS_FILE.equals(file.getName())) {
             candidates = inDepsFile(file.getText());
         } else if (file instanceof PsiJavaFile) {
-            candidates = inJkDepAnnotations(file);
+            candidates = inJavaFile(file);
         } else {
             return null;
         }
@@ -144,8 +145,20 @@ public class DependencyCoordinateAnnotator
         return result;
     }
 
-    private static List<Candidate> inJkDepAnnotations(PsiFile file) {
+    private static List<Candidate> inJavaFile(PsiFile file) {
         List<Candidate> result = new ArrayList<>();
+        CharSequence fileText = file.getViewProvider().getContents();
+        for (PsiComment comment : PsiTreeUtil.findChildrenOfType(file, PsiComment.class)) {
+            int start = comment.getTextRange().getStartOffset();
+            // JeKa only reads //DEPS comments starting a line.
+            if (start > 0 && fileText.charAt(start - 1) != '\n') {
+                continue;
+            }
+            Candidate candidate = inDepsComment(comment.getText(), start);
+            if (candidate != null) {
+                result.add(candidate);
+            }
+        }
         for (PsiAnnotation annotation : PsiTreeUtil.findChildrenOfType(file, PsiAnnotation.class)) {
             if (!JkDep.class.getName().equals(annotation.getQualifiedName())) {
                 continue;
@@ -165,6 +178,25 @@ public class DependencyCoordinateAnnotator
             }
         }
         return result;
+    }
+
+    /**
+     * Finds the coordinate of a {@code //DEPS} comment starting at {@code commentStart}, as JeKa's
+     * {@code SourceParser} reads it: the rest of the line after {@code //DEPS}.
+     */
+    static Candidate inDepsComment(String commentText, int commentStart) {
+        String marker = "//DEPS ";
+        if (!commentText.startsWith(marker)) {
+            return null;
+        }
+        String value = commentText.substring(marker.length());
+        String trimmed = value.trim();
+        CheckedCoordinate coordinate = CheckedCoordinate.parse(trimmed);
+        if (coordinate == null) {
+            return null;
+        }
+        int start = commentStart + marker.length() + value.indexOf(trimmed);
+        return new Candidate(TextRange.from(start, trimmed.length()), coordinate);
     }
 
     // The repositories are configured in the jeka.properties of the base dir.
