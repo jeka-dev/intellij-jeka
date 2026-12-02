@@ -57,6 +57,28 @@ public class CompletionHelper {
                 .toList();
     }
 
+    private static final String AT_POM = "@pom";
+
+    /**
+     * Returns {@code group:name:version@pom} when the prefix is a complete {@code group:name:version},
+     * possibly followed by a partly typed {@code @pom}. Returns null otherwise.
+     */
+    static String atPomVariant(String prefix) {
+        String base = prefix;
+        int at = prefix.indexOf('@');
+        if (at >= 0) {
+            if (!AT_POM.startsWith(prefix.substring(at))) {
+                return null;
+            }
+            base = prefix.substring(0, at);
+        }
+        String[] parts = base.split(":", -1);
+        if (parts.length != 3 || Stream.of(parts).anyMatch(String::isBlank)) {
+            return null;
+        }
+        return base + AT_POM;
+    }
+
     static String trimmedPrefix(String fullText, int pos) {
         String separators = " \n";
         return prefix(fullText, pos, separators).trim();
