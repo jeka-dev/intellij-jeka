@@ -107,8 +107,10 @@ public class JavaCodeDependenciesCompletionContributor extends CompletionContrib
                     depSuggest = PsiHelper.toDepSuggest(psiAnnotation);
                 }
             }
-            String content = psiElement.getText();
-            content = PsiHelper.sanitizeByRemovingQuotes(content);
+            // Only the text before the caret is the typed prefix: the text after it is replaced on insertion.
+            String textBeforeCaret = textBeforeCaret(psiElement, parameters.getOffset());
+            String typed = textBeforeCaret.startsWith("\"") ? textBeforeCaret.substring(1) : textBeforeCaret;
+            String content = typed;
             if (content.equals("") || depSuggest.versionOnly()) {
                 content = depSuggest.hint();
             }
@@ -125,8 +127,8 @@ public class JavaCodeDependenciesCompletionContributor extends CompletionContrib
                 result = CompletionHelper.findDependenciesVariants(module, content);
             }
             List<? extends LookupElement> items = new LinkedList<>();
-            CompletionHelper.addElements(items, result, 1000);
-            resultSet.addAllElements(items);
+            CompletionHelper.addElements(items, CompletionHelper.replacingCoordinateTail(result), 1000);
+            resultSet.withPrefixMatcher(typed).addAllElements(items);
             resultSet.stopHere();
         }
     }
@@ -159,20 +161,22 @@ public class JavaCodeDependenciesCompletionContributor extends CompletionContrib
                                       @NotNull CompletionResultSet resultSet) {
 
             PsiElement psiElement = parameters.getPosition();
-            String commentLine = sanitizeCommentPsi(psiElement.getText());
+            String commentLine = textBeforeCaret(psiElement, parameters.getOffset());
             if (!commentLine.startsWith("//DEPS ")) {
                 return;
             }
             String content = commentLine.substring(7).trim();
             Module module = ModuleUtil.findModuleForFile(parameters.getOriginalFile());
-            CompletionHelper.findDependenciesVariants(module, content)
+            CompletionHelper.replacingCoordinateTail(CompletionHelper.findDependenciesVariants(module, content))
                     .forEach(element -> resultSet.withPrefixMatcher(content).addElement(element));
             resultSet.stopHere();
         }
     }
 
-    private static String sanitizeCommentPsi(String value) {
-        return value.replace(CompletionUtil.DUMMY_IDENTIFIER, "").replace(CompletionUtil.DUMMY_IDENTIFIER_TRIMMED, "");
+    private static String textBeforeCaret(PsiElement element, int caretOffset) {
+        String text = element.getText();
+        int end = Math.max(0, Math.min(text.length(), caretOffset - element.getTextRange().getStartOffset()));
+        return text.substring(0, end);
     }
 
 

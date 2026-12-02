@@ -1,11 +1,13 @@
 package dev.jeka.ide.intellij.extension.autocompletion;
 
 import com.intellij.codeInsight.completion.CompletionResultSet;
+import com.intellij.codeInsight.completion.InsertHandler;
 import com.intellij.codeInsight.completion.PrioritizedLookupElement;
 import com.intellij.codeInsight.lookup.LookupElement;
 import com.intellij.codeInsight.lookup.LookupElementBuilder;
 import com.intellij.icons.AllIcons;
 import com.intellij.openapi.diagnostic.Logger;
+import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.module.Module;
 import dev.jeka.core.api.depmanagement.JkCoordinateSearch;
 import dev.jeka.core.api.depmanagement.JkRepo;
@@ -25,6 +27,35 @@ public class CompletionHelper {
 
     private static final Logger LOGGER = Logger.getInstance(ExplorerTreeService.class);
 
+
+    /**
+     * Deletes the rest of the coordinate after the inserted item, whether it is chosen with Enter or Tab.
+     * Without it, completing in the middle of a coordinate keeps its tail, because IntelliJ's identifier
+     * end stops at '-', '.' or ':'.
+     */
+    static final InsertHandler<LookupElement> REPLACE_COORDINATE_TAIL = (context, item) -> {
+        Document document = context.getDocument();
+        int tail = context.getTailOffset();
+        int end = coordinateEnd(document.getCharsSequence(), tail);
+        if (end > tail) {
+            document.deleteString(tail, end);
+        }
+    };
+
+    /** Returns the offset where the coordinate starting at or containing {@code from} ends. */
+    static int coordinateEnd(CharSequence text, int from) {
+        int i = from;
+        while (i < text.length() && !Character.isWhitespace(text.charAt(i)) && text.charAt(i) != '"') {
+            i++;
+        }
+        return i;
+    }
+
+    static List<LookupElementBuilder> replacingCoordinateTail(List<LookupElementBuilder> elements) {
+        return elements.stream()
+                .map(element -> element.withInsertHandler(REPLACE_COORDINATE_TAIL))
+                .toList();
+    }
 
     static String trimmedPrefix(String fullText, int pos) {
         String separators = " \n";
