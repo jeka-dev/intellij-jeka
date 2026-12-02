@@ -1,7 +1,9 @@
 package dev.jeka.ide.intellij.extension.autocompletion;
 
 import com.intellij.codeInsight.completion.*;
+import com.intellij.codeInsight.lookup.LookupElement;
 import com.intellij.codeInsight.lookup.LookupElementBuilder;
+import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.module.Module;
 import com.intellij.openapi.module.ModuleUtil;
@@ -34,6 +36,35 @@ public class DependenciesTxtCompletionContributor extends CompletionContributor 
 
         extend(CompletionType.BASIC, dependenciesTxtPlace, new TxtDependenciesCompletionProvider());
     }
+
+    // By default the identifier end stops at '-', '.' or ':', so completing in the middle of a
+    // coordinate leaves its tail in place. Extend it to the end of the whole coordinate.
+    @Override
+    public void beforeCompletion(@NotNull CompletionInitializationContext context) {
+        if (!"jeka.project.deps".equals(context.getFile().getName())) {
+            return;
+        }
+        context.setReplacementOffset(coordinateEnd(context.getEditor().getDocument().getCharsSequence(),
+                context.getIdentifierEndOffset()));
+    }
+
+    private static int coordinateEnd(CharSequence text, int from) {
+        int i = from;
+        while (i < text.length() && !Character.isWhitespace(text.charAt(i))) {
+            i++;
+        }
+        return i;
+    }
+
+    // Replaces the rest of the coordinate after the caret, whether the item is chosen with Enter or Tab.
+    private static final InsertHandler<LookupElement> REPLACE_COORDINATE_TAIL = (context, item) -> {
+        Document document = context.getDocument();
+        int tail = context.getTailOffset();
+        int end = coordinateEnd(document.getCharsSequence(), tail);
+        if (end > tail) {
+            document.deleteString(tail, end);
+        }
+    };
 
 
 
@@ -79,7 +110,9 @@ public class DependenciesTxtCompletionContributor extends CompletionContributor 
                 }
                 lastQueryTime = newQueryTime;
             }
-            List<LookupElementBuilder> lookupElements = CompletionHelper.findDependenciesVariants(module, prefix);
+            List<LookupElementBuilder> lookupElements = CompletionHelper.findDependenciesVariants(module, prefix).stream()
+                    .map(lookup -> lookup.withInsertHandler(REPLACE_COORDINATE_TAIL))
+                    .toList();
 
             List<LookupElementBuilder> prioritized = CompletionHelper.prioritized(lookupElements, 100);
             ApplicationManager.getApplication().executeOnPooledThread(() -> {
