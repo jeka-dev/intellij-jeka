@@ -8,31 +8,44 @@ import com.intellij.openapi.module.ModuleUtil;
 import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.util.TextRange;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.psi.PsiAnnotation;
 import com.intellij.psi.PsiAnnotationMemberValue;
+import com.intellij.psi.PsiAssignmentExpression;
+import com.intellij.psi.PsiCall;
 import com.intellij.psi.PsiComment;
+import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiExpressionList;
+import com.intellij.psi.PsiField;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiJavaFile;
 import com.intellij.psi.PsiLiteralExpression;
+import com.intellij.psi.PsiMethod;
+import com.intellij.psi.PsiModifierListOwner;
+import com.intellij.psi.PsiParameter;
+import com.intellij.psi.PsiReferenceExpression;
 import com.intellij.psi.util.PsiTreeUtil;
+import dev.jeka.core.api.depmanagement.JkDepSuggest;
 import dev.jeka.core.api.depmanagement.JkRepo;
 import dev.jeka.core.api.depmanagement.JkRepoSet;
 import dev.jeka.core.tool.JkDep;
 import dev.jeka.core.tool.JkExternalToolApi;
 import dev.jeka.ide.intellij.common.ModuleHelper;
+import dev.jeka.ide.intellij.common.PsiHelper;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
- * Underlines the dependency coordinates of {@code jeka.project.deps} files, {@code @JkDep} annotations and
- * {@code //DEPS} comments whose module or version can't be found in the download repositories.
+ * Underlines the dependency coordinates of {@code jeka.project.deps} files, {@code @JkDep} annotations,
+ * {@code //DEPS} comments and {@code @JkDepSuggest} strings whose module or version can't be found in the download repositories.
  * The repositories are queried in the background, after the editor settles.
  */
 public class DependencyCoordinateAnnotator
@@ -40,7 +53,15 @@ public class DependencyCoordinateAnnotator
 
     private static final String DEPS_FILE = "jeka.project.deps";
 
-    record Candidate(TextRange range, CheckedCoordinate coordinate) {
+    /**
+     * @param versionOnly true when the text is only a version, whose module comes from elsewhere
+     *                    (a {@code @JkDepSuggest} hint): only the version is then reported
+     */
+    record Candidate(TextRange range, CheckedCoordinate coordinate, boolean versionOnly) {
+
+        Candidate(TextRange range, CheckedCoordinate coordinate) {
+            this(range, coordinate, false);
+        }
     }
 
     record Info(Path baseDir, List<Candidate> candidates) {
@@ -85,7 +106,7 @@ public class DependencyCoordinateAnnotator
             CheckedCoordinate coordinate = candidate.coordinate();
             RepoModuleLookup.Result result = results.computeIfAbsent(coordinate.moduleId(),
                     moduleId -> RepoModuleLookup.lookup(repos, moduleId));
-            if (result.moduleMissing()) {
+            if (result.moduleMissing() && !candidate.versionOnly()) {
                 problems.add(new Problem(candidate.range(), "Module '" + coordinate.moduleId()
                         + "' not found in the download repositories (" + repoUrls + ")"));
             } else if (coordinate.version() != null && result.versionMissing(coordinate.version())) {
@@ -177,7 +198,74 @@ public class DependencyCoordinateAnnotator
                 result.add(new Candidate(TextRange.from(start, text.length()), coordinate));
             }
         }
+        addJkDepSuggestStrings(file, result);
         return result;
+    }
+
+    /**
+     * Adds the string literals passed to a {@code @JkDepSuggest} parameter, or assigned to a
+     * {@code @JkDepSuggest} field, as the completion contributor proposes coordinates for them.
+     */
+    private static void addJkDepSuggestStrings(PsiFile file, List<Candidate> result) {
+        // Cheap filter, to avoid resolving the string literals of files not using JeKa
+        if (!StringUtil.contains(file.getViewProvider().getContents(), "dev.jeka")) {
+            return;
+        }
+        for (PsiLiteralExpression literal : PsiTreeUtil.findChildrenOfType(file, PsiLiteralExpression.class)) {
+            if (!(literal.getValue() instanceof String text) || text.isBlank()
+                    || !literal.getText().equals("\"" + text + "\"")) {
+                continue;
+            }
+            PsiModifierListOwner owner = depSuggestOwner(literal);
+            PsiAnnotation annotation = owner == null ? null : owner.getAnnotation(JkDepSuggest.class.getName());
+            if (annotation == null) {
+                continue;
+            }
+            PsiHelper.DependencySuggest suggest = PsiHelper.toDepSuggest(annotation);
+            if (suggest.isEnumerated()) {
+                continue;
+            }
+            TextRange range = TextRange.from(literal.getTextRange().getStartOffset() + 1, text.length());
+            if (suggest.versionOnly()) {
+                CheckedCoordinate coordinate = CheckedCoordinate.parse(suggest.hint() + text);
+                if (coordinate != null && coordinate.version() != null
+                        && coordinate.versionStart() == suggest.hint().length()) {
+                    result.add(new Candidate(range,
+                            new CheckedCoordinate(coordinate.moduleId(), coordinate.version(), 0), true));
+                }
+            } else {
+                CheckedCoordinate coordinate = CheckedCoordinate.parse(text);
+                if (coordinate != null) {
+                    result.add(new Candidate(range, coordinate));
+                }
+            }
+        }
+    }
+
+    private static PsiModifierListOwner depSuggestOwner(PsiLiteralExpression literal) {
+        PsiElement parent = literal.getParent();
+        if (parent instanceof PsiExpressionList arguments && arguments.getParent() instanceof PsiCall call) {
+            PsiMethod method = call.resolveMethod();
+            if (method == null) {
+                return null;
+            }
+            PsiParameter[] parameters = method.getParameterList().getParameters();
+            int index = Arrays.asList(arguments.getExpressions()).indexOf(literal);
+            if (parameters.length == 0 || index < 0) {
+                return null;
+            }
+            // Arguments beyond the parameters are varargs.
+            return parameters[Math.min(index, parameters.length - 1)];
+        }
+        if (parent instanceof PsiAssignmentExpression assignment && assignment.getRExpression() == literal
+                && assignment.getLExpression() instanceof PsiReferenceExpression reference
+                && reference.resolve() instanceof PsiField field) {
+            return field;
+        }
+        if (parent instanceof PsiField field) {  // field initializer
+            return field;
+        }
+        return null;
     }
 
     /**
