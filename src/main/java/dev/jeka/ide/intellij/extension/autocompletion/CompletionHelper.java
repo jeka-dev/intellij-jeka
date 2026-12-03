@@ -224,6 +224,13 @@ public class CompletionHelper {
      * so that the order given by the suggestions, such as versions from the newest, is kept.
      */
     static CompletionResultSet keepingOrder(CompletionResultSet resultSet, String prefix) {
+        return keepingOrder(resultSet.withPrefixMatcher(prefix));
+    }
+
+    /**
+     * Returns the result set, sorting its elements by their priority only (higher first).
+     */
+    static CompletionResultSet keepingOrder(CompletionResultSet resultSet) {
         CompletionSorter sorter = CompletionSorter.emptySorter().weigh(new LookupElementWeigher("jekaPriority") {
             @Override
             public Comparable<?> weigh(@NotNull LookupElement element) {
@@ -231,7 +238,7 @@ public class CompletionHelper {
                 return prioritized == null ? 0.0 : -prioritized.getPriority();
             }
         });
-        return resultSet.withPrefixMatcher(prefix).withRelevanceSorter(sorter);
+        return resultSet.withRelevanceSorter(sorter);
     }
 
     static void addElements(List<? extends LookupElement> result, List<? extends LookupElement> elements, int priority) {

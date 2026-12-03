@@ -174,8 +174,8 @@ public class JekaPropertiesContributor extends CompletionContributor {
             suggestValues("jeka.java.distrib", "temurin", "openjdk", "graalvm", "corretto");
             suggestValues("jeka.java.version", "21", "17", "11", "8");
             suggestValues("jeka.ide.skip-sync", "true", "false");
-            suggestValuesWithVersions("jeka.kotlin.version", module, "org.jetbrains.kotlin:kotlin-stdlib", 200);
-            suggestValuesWithVersions("jeka.version", module, "dev.jeka:jeka-core", 60);
+            suggestValuesWithVersions("jeka.kotlin.version", "org.jetbrains.kotlin:kotlin-stdlib", 200);
+            suggestValuesWithVersions("jeka.version", "dev.jeka:jeka-core", 60);
 
             valueSuggests.put("@intellij.jdkName", module1 -> JdksHelper.availableSdkNames());
             valueSuggests.put("jeka.repos.download", module1 -> List.of("mavenCentral"));
@@ -192,8 +192,10 @@ public class JekaPropertiesContributor extends CompletionContributor {
             for (String key : valueSuggests.keySet()) {
                 if (propertyContext.fullKey().equals(key)) {
                     List<String> suggests = valueSuggests.get(key).apply(propertyContext.module);
+                    // Keep the order of the suggestions, e.g. the newest versions first
+                    CompletionResultSet ordered = CompletionHelper.keepingOrder(result);
                     for (int i = 0; i < suggests.size(); i++) {
-                        CompletionHelper.addElement(result, suggests.size() - i, LookupElementBuilder.create(suggests.get(i)));
+                        CompletionHelper.addElement(ordered, suggests.size() - i, LookupElementBuilder.create(suggests.get(i)));
                     }
                 }
             }
@@ -270,14 +272,16 @@ public class JekaPropertiesContributor extends CompletionContributor {
             valueSuggests.put(key, module1 -> Arrays.asList(values));
         }
 
-        private void suggestValuesWithVersions(String key, Module module, String moduleId, int limit) {
-            valueSuggests.put(key, module1 -> getSuggestVersionFor(module, moduleId));
+        private void suggestValuesWithVersions(String key, String moduleId, int limit) {
+            valueSuggests.put(key, module1 -> getSuggestVersionFor(module1, moduleId, limit));
         }
 
-        private List<String> getSuggestVersionFor(Module module, String moduleId) {
+        // The newest versions first
+        private List<String> getSuggestVersionFor(Module module, String moduleId, int limit) {
             Path rootDir = ModuleHelper.getModuleDirPath(module);
             JkRepoSet repoSet = JkExternalToolApi.getDownloadRepos(rootDir);
-            return repoSet.findVersionsOf(moduleId);
+            List<String> versions = CompletionHelper.newestFirst(repoSet.findVersionsOf(moduleId));
+            return versions.subList(0, Math.min(limit, versions.size()));
         }
 
         @Value
