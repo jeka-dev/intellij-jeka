@@ -109,7 +109,7 @@ public class DependencyCoordinateAnnotator
             if (problem.range().getEndOffset() > length) {
                 continue;
             }
-            holder.newAnnotation(HighlightSeverity.WARNING, problem.message())
+            holder.newAnnotation(HighlightSeverity.ERROR, problem.message())
                     .range(problem.range())
                     .create();
         }
