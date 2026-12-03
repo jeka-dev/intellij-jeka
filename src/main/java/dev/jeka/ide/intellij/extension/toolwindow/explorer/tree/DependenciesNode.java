@@ -3,6 +3,7 @@ package dev.jeka.ide.intellij.extension.toolwindow.explorer.tree;
 import com.intellij.icons.AllIcons;
 import com.intellij.openapi.actionSystem.DefaultActionGroup;
 import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.ide.CopyPasteManager;
 import com.intellij.openapi.module.Module;
 import com.intellij.openapi.project.DumbAwareAction;
 import com.intellij.openapi.project.Project;
@@ -15,6 +16,7 @@ import dev.jeka.ide.intellij.engine.DependencyTreeService.ResolvedDependency;
 import org.jetbrains.annotations.Nullable;
 
 import javax.swing.*;
+import java.awt.datatransfer.StringSelection;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -38,6 +40,9 @@ class DependenciesNode extends AbstractNode {
 
     private State state;
 
+    // Error of the last resolution, displayed instead of dependencies, or null
+    private String error;
+
     DependenciesNode(Module module, Path moduleRootPath, DependencyTreeService.ModuleKind moduleKind) {
         super(module.getProject());
         this.module = module;
@@ -48,7 +53,7 @@ class DependenciesNode extends AbstractNode {
             showTrees(cached);
         } else {
             state = State.NOT_RESOLVED;
-            add(new MessageNode(project, "Expand to resolve dependencies"));  // makes the node expandable
+            add(new MessageNode(project, "Expand to resolve dependencies", null));  // makes the node expandable
         }
     }
 
@@ -74,6 +79,19 @@ class DependenciesNode extends AbstractNode {
             state = State.NOT_RESOLVED;
             resolveIfNeeded();
         }));
+        if (error != null) {
+            group.add(copyErrorAction(error));
+        }
+    }
+
+    @Override
+    public String getCopyText() {
+        return error != null ? error : super.getCopyText();
+    }
+
+    static DumbAwareAction copyErrorAction(String error) {
+        return DumbAwareAction.create("Copy Error Message", AllIcons.Actions.Copy,
+                event -> CopyPasteManager.getInstance().setContents(new StringSelection(error)));
     }
 
     /**
@@ -84,7 +102,8 @@ class DependenciesNode extends AbstractNode {
             return;
         }
         state = State.RESOLVING;
-        setMessage("Resolving dependencies...");
+        error = null;
+        setMessage("Resolving dependencies...", null);
         // May be called while the tree is expanding this node: refresh it afterward
         ApplicationManager.getApplication().invokeLater(this::refreshExpanded);
         service().resolve(module, moduleRootPath, moduleKind,
@@ -94,7 +113,8 @@ class DependenciesNode extends AbstractNode {
                 },
                 errorMessage -> {
                     state = State.NOT_RESOLVED;  // can be retried with 'Reload Dependencies'
-                    setMessage(errorMessage);
+                    error = errorMessage;
+                    setMessage(errorMessage, errorMessage);
                     refreshExpanded();
                 });
     }
@@ -108,9 +128,9 @@ class DependenciesNode extends AbstractNode {
     }
 
     // One node per line, as tree cells display a single line
-    private void setMessage(String message) {
+    private void setMessage(String message, @Nullable String error) {
         removeAllChildren();
-        message.lines().filter(line -> !line.isBlank()).forEach(line -> add(new MessageNode(project, line)));
+        message.lines().filter(line -> !line.isBlank()).forEach(line -> add(new MessageNode(project, line, error)));
     }
 
     // The tree may have been rebuilt meanwhile, in which case this node is detached and ignored
@@ -166,7 +186,8 @@ class DependenciesNode extends AbstractNode {
             this.tooltip = described.tooltip();
             this.error = error;
             if (error != null) {
-                error.lines().filter(line -> !line.isBlank()).forEach(line -> add(new MessageNode(project, line)));
+                error.lines().filter(line -> !line.isBlank())
+                        .forEach(line -> add(new MessageNode(project, line, error)));
             } else {
                 dependencies.forEach(dependency -> add(new DependencyNode(project, dependency)));
             }
@@ -187,6 +208,18 @@ class DependenciesNode extends AbstractNode {
         @Override
         public Icon getIcon() {
             return AllIcons.Nodes.Folder;
+        }
+
+        @Override
+        public void fillPopupMenu(DefaultActionGroup group) {
+            if (error != null) {
+                group.add(copyErrorAction(error));
+            }
+        }
+
+        @Override
+        public String getCopyText() {
+            return error != null ? error : super.getCopyText();
         }
     }
 
@@ -232,9 +265,25 @@ class DependenciesNode extends AbstractNode {
 
         private final String message;
 
-        MessageNode(Project project, String message) {
+        // The whole error message this line is part of, or null when the message is not an error
+        private final String error;
+
+        MessageNode(Project project, String message, @Nullable String error) {
             super(project);
             this.message = message;
+            this.error = error;
+        }
+
+        @Override
+        public void fillPopupMenu(DefaultActionGroup group) {
+            if (error != null) {
+                group.add(copyErrorAction(error));
+            }
+        }
+
+        @Override
+        public String getCopyText() {
+            return error != null ? error : message;
         }
 
         @Override

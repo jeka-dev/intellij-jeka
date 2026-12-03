@@ -38,6 +38,13 @@ public abstract class AbstractNode extends DefaultMutableTreeNode {
     public void onDoubleClick(DataContext dataContext) {
     }
 
+    /**
+     * Returns the text copied to the clipboard when this node is selected and copied (Ctrl+C).
+     */
+    public String getCopyText() {
+        return toString();
+    }
+
     public Object getActionData(String dataId) {
         return null;
     }
