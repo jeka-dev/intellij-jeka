@@ -3,8 +3,13 @@ package dev.jeka.ide.intellij.extension.depcheck;
 import com.intellij.openapi.diagnostic.Logger;
 import dev.jeka.core.api.depmanagement.JkRepo;
 import dev.jeka.core.api.depmanagement.JkRepoSet;
+import dev.jeka.core.api.http.JkHttpRequest;
+import dev.jeka.core.api.http.JkHttpResponse;
+import dev.jeka.core.api.marshalling.xml.JkDomDocument;
+import dev.jeka.core.api.marshalling.xml.JkDomElement;
 
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
@@ -25,6 +30,11 @@ final class RepoModuleLookup {
     private static final long INCOMPLETE_TTL_MILLIS = 60 * 1000;
 
     private static final Map<String, Entry> CACHE = new ConcurrentHashMap<>();
+
+    private static final Map<String, BomEntry> BOM_CACHE = new ConcurrentHashMap<>();
+
+    private record BomEntry(Boolean bom, long time) {
+    }
 
     private record Entry(Result result, long time) {
     }
@@ -49,9 +59,7 @@ final class RepoModuleLookup {
     }
 
     static Result lookup(JkRepoSet repos, String moduleId) {
-        String key = repos.getRepos().stream()
-                .map(repo -> String.valueOf(repo.getUrl()))
-                .collect(Collectors.joining(",")) + "|" + moduleId;
+        String key = repoKey(repos) + "|" + moduleId;
         long now = System.currentTimeMillis();
         Entry entry = CACHE.get(key);
         if (entry != null) {
@@ -63,6 +71,58 @@ final class RepoModuleLookup {
         Result result = query(repos, moduleId);
         CACHE.put(key, new Entry(result, now));
         return result;
+    }
+
+    /**
+     * Tells whether the given module version is a BOM: a pom-packaged module with a dependencyManagement section.
+     * Returns null when it can't be told, because its POM could not be fetched.
+     */
+    static Boolean isBom(JkRepoSet repos, String moduleId, String version) {
+        String key = repoKey(repos) + "|" + moduleId + ":" + version;
+        long now = System.currentTimeMillis();
+        BomEntry entry = BOM_CACHE.get(key);
+        if (entry != null && now - entry.time < (entry.bom != null ? TTL_MILLIS : INCOMPLETE_TTL_MILLIS)) {
+            return entry.bom;
+        }
+        Boolean bom = queryBom(repos, moduleId, version);
+        BOM_CACHE.put(key, new BomEntry(bom, now));
+        return bom;
+    }
+
+    private static Boolean queryBom(JkRepoSet repos, String moduleId, String version) {
+        int colon = moduleId.indexOf(':');
+        String group = moduleId.substring(0, colon);
+        String name = moduleId.substring(colon + 1);
+        String path = group.replace('.', '/') + "/" + name + "/" + version + "/" + name + "-" + version + ".pom";
+        for (JkRepo repo : repos.getRepos()) {
+            if (repo.isIvyRepo()) {
+                continue;
+            }
+            try {
+                Map<String, String> headers = new HashMap<>(repo.getHttpHeaders());
+                JkRepo.JkRepoCredentials credentials = repo.getCredentials();
+                if (credentials != null && credentials.toAuthorizationHeader() != null) {
+                    headers.putIfAbsent("Authorization", credentials.toAuthorizationHeader());
+                }
+                JkHttpResponse response = JkHttpRequest.of(repo.getUrl() + "/" + path)
+                        .addHeaders(headers)
+                        .execute();
+                if (response.isError()) {
+                    continue;
+                }
+                JkDomElement root = JkDomDocument.parse(response.getBody()).root();
+                return "pom".equals(root.get("packaging").text()) && root.get("dependencyManagement").exist();
+            } catch (RuntimeException e) {
+                LOGGER.debug("Fail to fetch the POM of " + moduleId + ":" + version + " from " + repo.getUrl(), e);
+            }
+        }
+        return null;
+    }
+
+    private static String repoKey(JkRepoSet repos) {
+        return repos.getRepos().stream()
+                .map(repo -> String.valueOf(repo.getUrl()))
+                .collect(Collectors.joining(","));
     }
 
     private static Result query(JkRepoSet repos, String moduleId) {

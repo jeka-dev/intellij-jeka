@@ -7,8 +7,14 @@ package dev.jeka.ide.intellij.extension.depcheck;
  * @param version      the version to check, or null when there is none or it can't be checked
  *                     (unspecified, dynamic or a range)
  * @param versionStart the offset of the version in the coordinate text, or -1 when {@code version} is null
+ * @param pom          true when the coordinate is declared with the pom type ({@code @pom} or {@code ::pom:}),
+ *                     which JeKa needs to import it as a BOM
  */
-record CheckedCoordinate(String moduleId, String version, int versionStart) {
+record CheckedCoordinate(String moduleId, String version, int versionStart, boolean pom) {
+
+    CheckedCoordinate(String moduleId, String version, int versionStart) {
+        this(moduleId, version, versionStart, false);
+    }
 
     private static final String AT_POM = "@pom";
 
@@ -23,7 +29,8 @@ record CheckedCoordinate(String moduleId, String version, int versionStart) {
                 || text.contains("/") || text.contains("\\")) {
             return null;
         }
-        String base = text.endsWith(AT_POM) ? text.substring(0, text.length() - AT_POM.length()) : text;
+        boolean atPom = text.endsWith(AT_POM);
+        String base = atPom ? text.substring(0, text.length() - AT_POM.length()) : text;
         if (base.contains("@")) {
             return null;
         }
@@ -32,14 +39,16 @@ record CheckedCoordinate(String moduleId, String version, int versionStart) {
             return null;
         }
         String moduleId = parts[0] + ":" + parts[1];
+        // group:name:classifiers:extension:version
+        boolean pom = atPom || (parts.length == 5 && parts[3].equalsIgnoreCase("pom"));
         if (parts.length == 2) {
-            return new CheckedCoordinate(moduleId, null, -1);
+            return new CheckedCoordinate(moduleId, null, -1, pom);
         }
         String version = parts[parts.length - 1];
         if (!isCheckableVersion(version)) {
-            return new CheckedCoordinate(moduleId, null, -1);
+            return new CheckedCoordinate(moduleId, null, -1, pom);
         }
-        return new CheckedCoordinate(moduleId, version, base.lastIndexOf(':') + 1);
+        return new CheckedCoordinate(moduleId, version, base.lastIndexOf(':') + 1, pom);
     }
 
     private static boolean isCheckableVersion(String version) {

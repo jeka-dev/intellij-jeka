@@ -12,9 +12,9 @@ class DependencyCoordinateCheckTest {
     @Test
     void parse_extractsModuleAndVersion() {
         assertEquals(new CheckedCoordinate("org.foo:bar", "1.0", 12), CheckedCoordinate.parse("org.foo:bar:1.0"));
-        assertEquals(new CheckedCoordinate("org.foo:bar", "1.0", 12), CheckedCoordinate.parse("org.foo:bar:1.0@pom"));
+        assertEquals(new CheckedCoordinate("org.foo:bar", "1.0", 12, true), CheckedCoordinate.parse("org.foo:bar:1.0@pom"));
         assertEquals(new CheckedCoordinate("org.foo:bar", "1.0", 17), CheckedCoordinate.parse("org.foo:bar:jdk8:1.0"));
-        assertEquals(new CheckedCoordinate("org.foo:bar", "1.0", 17), CheckedCoordinate.parse("org.foo:bar::pom:1.0"));
+        assertEquals(new CheckedCoordinate("org.foo:bar", "1.0", 17, true), CheckedCoordinate.parse("org.foo:bar::pom:1.0"));
     }
 
     @Test
@@ -27,7 +27,7 @@ class DependencyCoordinateCheckTest {
         assertEquals(moduleOnly, CheckedCoordinate.parse("org.foo:bar:?"));
         assertEquals(moduleOnly, CheckedCoordinate.parse("org.foo:bar:[1.0,2.0)"));
         assertEquals(moduleOnly, CheckedCoordinate.parse("org.foo:bar:latest.release"));
-        assertEquals(moduleOnly, CheckedCoordinate.parse("org.foo:bar:jdk8:pom:"));
+        assertEquals(new CheckedCoordinate("org.foo:bar", null, -1, true), CheckedCoordinate.parse("org.foo:bar:jdk8:pom:"));
     }
 
     @Test
@@ -62,6 +62,26 @@ class DependencyCoordinateCheckTest {
         assertEquals("org.foo:bar", first.coordinate().moduleId());
         DependencyCoordinateAnnotator.Candidate second = candidates.get(1);
         assertEquals("org.junit:junit:4.13", second.range().substring(text));
+    }
+
+    @Test
+    void inDepsFile_flagsTheVersionSection() {
+        String text = """
+                [version]
+                org.foo:bom:1.0
+                org.foo:other-bom:1.0@pom
+
+                [compile]
+                org.foo:bar
+                """;
+        List<DependencyCoordinateAnnotator.Candidate> candidates = DependencyCoordinateAnnotator.inDepsFile(text);
+
+        assertEquals(3, candidates.size());
+        assertTrue(candidates.get(0).inVersionSection());
+        assertFalse(candidates.get(0).coordinate().pom());
+        assertTrue(candidates.get(1).inVersionSection());
+        assertTrue(candidates.get(1).coordinate().pom());
+        assertFalse(candidates.get(2).inVersionSection());
     }
 
     @Test

@@ -1,5 +1,6 @@
 package dev.jeka.ide.intellij.extension.depcheck;
 
+import com.intellij.lang.annotation.AnnotationBuilder;
 import com.intellij.lang.annotation.AnnotationHolder;
 import com.intellij.lang.annotation.ExternalAnnotator;
 import com.intellij.lang.annotation.HighlightSeverity;
@@ -58,21 +59,32 @@ public class DependencyCoordinateAnnotator
 
     private static final String DEPS_FILE = "jeka.project.deps";
 
+    private static final String VERSION_SECTION = "version";
+
     /**
-     * @param versionOnly true when the text is only a version, whose module comes from elsewhere
-     *                    (a {@code @JkDepSuggest} hint): only the version is then reported
+     * @param versionOnly      true when the text is only a version, whose module comes from elsewhere
+     *                         (a {@code @JkDepSuggest} hint): only the version is then reported
+     * @param inVersionSection true for a coordinate of the [version] section of a jeka.project.deps file,
+     *                         where a BOM must be declared with {@code @pom} to be imported
      */
-    record Candidate(TextRange range, CheckedCoordinate coordinate, boolean versionOnly) {
+    record Candidate(TextRange range, CheckedCoordinate coordinate, boolean versionOnly, boolean inVersionSection) {
 
         Candidate(TextRange range, CheckedCoordinate coordinate) {
-            this(range, coordinate, false);
+            this(range, coordinate, false, false);
         }
     }
 
     record Info(Path baseDir, List<Candidate> candidates) {
     }
 
-    record Problem(TextRange range, String message) {
+    /**
+     * @param appendAtPom true when '@pom' can be appended at the end of the range to fix the problem
+     */
+    record Problem(TextRange range, String message, boolean appendAtPom) {
+
+        Problem(TextRange range, String message) {
+            this(range, message, false);
+        }
     }
 
     @Override
@@ -122,6 +134,12 @@ public class DependencyCoordinateAnnotator
                         coordinate.version().length());
                 problems.add(new Problem(versionRange, "Version '" + coordinate.version() + "' of '"
                         + coordinate.moduleId() + "' not found in the download repositories (" + repoUrls + ")"));
+            } else if (candidate.inVersionSection() && !coordinate.pom() && coordinate.version() != null
+                    && Boolean.TRUE.equals(RepoModuleLookup.isBom(repos, coordinate.moduleId(), coordinate.version()))) {
+                String declared = coordinate.moduleId() + ":" + coordinate.version();
+                problems.add(new Problem(candidate.range(), "'" + coordinate.moduleId() + "' is a BOM: declare it as '"
+                        + declared + "@pom' to import the versions it manages. Without @pom, it only sets the "
+                        + "version of '" + coordinate.moduleId() + "' itself.", true));
             }
         }
         return problems;
@@ -137,9 +155,12 @@ public class DependencyCoordinateAnnotator
             if (problem.range().getEndOffset() > length) {
                 continue;
             }
-            holder.newAnnotation(HighlightSeverity.ERROR, problem.message())
-                    .range(problem.range())
-                    .create();
+            AnnotationBuilder builder = holder.newAnnotation(HighlightSeverity.ERROR, problem.message())
+                    .range(problem.range());
+            if (problem.appendAtPom()) {
+                builder = builder.withFix(new AppendAtPomFix(problem.range().getEndOffset()));
+            }
+            builder.create();
         }
     }
 
@@ -150,6 +171,7 @@ public class DependencyCoordinateAnnotator
      */
     static List<Candidate> inDepsFile(String text) {
         List<Candidate> result = new ArrayList<>();
+        String section = "";
         int lineStart = 0;
         while (lineStart <= text.length()) {
             int lineEnd = text.indexOf('\n', lineStart);
@@ -160,12 +182,14 @@ public class DependencyCoordinateAnnotator
             int hash = line.indexOf('#');
             String content = hash >= 0 ? line.substring(0, hash) : line;
             String trimmed = content.trim();
-            if (!trimmed.isEmpty() && !trimmed.startsWith("[") && !trimmed.startsWith("!")
-                    && !trimmed.startsWith("-")) {
+            if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+                section = trimmed.substring(1, trimmed.length() - 1);
+            } else if (!trimmed.isEmpty() && !trimmed.startsWith("!") && !trimmed.startsWith("-")) {
                 CheckedCoordinate coordinate = CheckedCoordinate.parse(trimmed);
                 if (coordinate != null) {
                     int start = lineStart + content.indexOf(trimmed);
-                    result.add(new Candidate(TextRange.from(start, trimmed.length()), coordinate));
+                    result.add(new Candidate(TextRange.from(start, trimmed.length()), coordinate,
+                            false, VERSION_SECTION.equals(section)));
                 }
             }
             lineStart = lineEnd + 1;
@@ -273,7 +297,7 @@ public class DependencyCoordinateAnnotator
                 if (coordinate != null && coordinate.version() != null
                         && coordinate.versionStart() == suggest.hint().length()) {
                     result.add(new Candidate(range,
-                            new CheckedCoordinate(coordinate.moduleId(), coordinate.version(), 0), true));
+                            new CheckedCoordinate(coordinate.moduleId(), coordinate.version(), 0), true, false));
                 }
             } else {
                 CheckedCoordinate coordinate = CheckedCoordinate.parse(text);
