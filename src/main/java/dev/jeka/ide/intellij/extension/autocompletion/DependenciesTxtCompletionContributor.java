@@ -96,7 +96,7 @@ public class DependenciesTxtCompletionContributor extends CompletionContributor 
 
             List<LookupElementBuilder> prioritized = CompletionHelper.prioritized(lookupElements, 100);
             ApplicationManager.getApplication().executeOnPooledThread(() -> {
-                resultSet.withPrefixMatcher(prefix).addAllElements(prioritized);
+                CompletionHelper.keepingOrder(resultSet, prefix).addAllElements(prioritized);
                 if (prefix.isBlank()) {
                     resultSet.addElement(LookupElementBuilder.create("  !")
                             .withTailText("  Add local exclusion from transitive dependencies of " +

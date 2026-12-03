@@ -1,10 +1,12 @@
 package dev.jeka.ide.intellij.extension.autocompletion;
 
 import com.intellij.codeInsight.completion.CompletionResultSet;
+import com.intellij.codeInsight.completion.CompletionSorter;
 import com.intellij.codeInsight.completion.InsertHandler;
 import com.intellij.codeInsight.completion.PrioritizedLookupElement;
 import com.intellij.codeInsight.lookup.LookupElement;
 import com.intellij.codeInsight.lookup.LookupElementBuilder;
+import com.intellij.codeInsight.lookup.LookupElementWeigher;
 import com.intellij.icons.AllIcons;
 import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.editor.Document;
@@ -17,6 +19,8 @@ import dev.jeka.core.api.utils.JkUtilsString;
 import dev.jeka.core.tool.JkExternalToolApi;
 import dev.jeka.ide.intellij.common.ModuleHelper;
 import dev.jeka.ide.intellij.extension.toolwindow.explorer.tree.ExplorerTreeService;
+
+import org.jetbrains.annotations.NotNull;
 
 import java.nio.file.Path;
 import java.util.LinkedList;
@@ -163,6 +167,14 @@ public class CompletionHelper {
         return result;
     }
 
+    /**
+     * Sorts versions from the newest. Maven metadata lists them in publication order, so that the patch
+     * releases of older lines come after newer versions.
+     */
+    static List<String> newestFirst(List<String> versions) {
+        return versions.stream().sorted(JkVersion.VERSION_COMPARATOR.reversed()).toList();
+    }
+
     static List<LookupElementBuilder> findDependenciesVariants(Module module, String item) {
         Path rootDir = ModuleHelper.getModuleDirPath(module);
         JkRepoSet repoSet = JkExternalToolApi.getDownloadRepos(rootDir);
@@ -176,7 +188,7 @@ public class CompletionHelper {
                     if (versionSearch) {
                         String moduleId = extractModuleId(item);
                         String base = versionSearchBase(item);
-                        suggests = repo.findVersionsOf(moduleId).stream()
+                        suggests = newestFirst(repo.findVersionsOf(moduleId)).stream()
                                 .map(version -> base + version)
                                 .toList();
                     } else {
@@ -205,6 +217,21 @@ public class CompletionHelper {
             result.add(lookupElementBuilder);
         }
         return result;
+    }
+
+    /**
+     * Returns the result set for the given prefix, sorting its elements by their priority only (higher first),
+     * so that the order given by the suggestions, such as versions from the newest, is kept.
+     */
+    static CompletionResultSet keepingOrder(CompletionResultSet resultSet, String prefix) {
+        CompletionSorter sorter = CompletionSorter.emptySorter().weigh(new LookupElementWeigher("jekaPriority") {
+            @Override
+            public Comparable<?> weigh(@NotNull LookupElement element) {
+                PrioritizedLookupElement<?> prioritized = element.as(PrioritizedLookupElement.CLASS_CONDITION_KEY);
+                return prioritized == null ? 0.0 : -prioritized.getPriority();
+            }
+        });
+        return resultSet.withPrefixMatcher(prefix).withRelevanceSorter(sorter);
     }
 
     static void addElements(List<? extends LookupElement> result, List<? extends LookupElement> elements, int priority) {

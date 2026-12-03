@@ -128,7 +128,7 @@ public class JavaCodeDependenciesCompletionContributor extends CompletionContrib
             }
             List<? extends LookupElement> items = new LinkedList<>();
             CompletionHelper.addElements(items, CompletionHelper.replacingCoordinateTail(result), 1000);
-            resultSet.withPrefixMatcher(typed).addAllElements(items);
+            CompletionHelper.keepingOrder(resultSet, typed).addAllElements(items);
             resultSet.stopHere();
         }
     }
@@ -167,9 +167,10 @@ public class JavaCodeDependenciesCompletionContributor extends CompletionContrib
             }
             String content = commentLine.substring(7).trim();
             Module module = ModuleUtil.findModuleForFile(parameters.getOriginalFile());
-            CompletionHelper.replacingCoordinateTail(
-                            CompletionHelper.findDependenciesVariantsWithAtPom(module, content))
-                    .forEach(element -> resultSet.withPrefixMatcher(content).addElement(element));
+            List<LookupElementBuilder> suggestions = CompletionHelper.replacingCoordinateTail(
+                    CompletionHelper.findDependenciesVariantsWithAtPom(module, content));
+            CompletionHelper.keepingOrder(resultSet, content)
+                    .addAllElements(CompletionHelper.prioritized(suggestions, 1000));
             resultSet.stopHere();
         }
     }
