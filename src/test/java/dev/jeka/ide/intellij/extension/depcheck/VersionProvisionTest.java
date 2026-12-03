@@ -85,30 +85,61 @@ class VersionProvisionTest {
                             <dependency><groupId>org.jackson</groupId><artifactId>jackson-databind</artifactId><version>2.18</version></dependency>
                           </dependencies></dependencyManagement>
                         </project>""");
-        BomManagedModules.PomSource source = (group, name, version) -> poms.get(group + ":" + name + ":" + version);
+        PomReader.PomSource source = (group, name, version) -> poms.get(group + ":" + name + ":" + version);
 
         assertEquals(Set.of("org.from-parent:inherited", "org.boot:boot-starter", "org.jackson:jackson-databind"),
-                BomManagedModules.resolve("org.boot", "boot-bom", "3.0", source));
-        assertTrue(BomManagedModules.isBom(poms.get("org.boot:boot-bom:3.0")));
-        assertFalse(BomManagedModules.isBom(poms.get("org.jackson:jackson-bom:2.18")));
+                PomReader.resolve("org.boot", "boot-bom", "3.0", source));
+        assertTrue(PomReader.facts("org.boot", "boot-bom", "3.0", source).bom());
+        assertFalse(PomReader.facts("org.jackson", "jackson-bom", "2.18", source).bom());
+    }
+
+    @Test
+    void facts_readPackagingAndRelocation() {
+        Map<String, String> poms = Map.of(
+                "org.log:log-access:1.6", """
+                        <project>
+                          <parent><groupId>org.log</groupId><artifactId>log-parent</artifactId><version>1.6</version></parent>
+                          <artifactId>log-access</artifactId>
+                          <packaging>pom</packaging>
+                          <distributionManagement><relocation>
+                            <groupId>org.log.access</groupId>
+                            <artifactId>log-access-common</artifactId>
+                            <version>${access.version}</version>
+                          </relocation></distributionManagement>
+                        </project>""",
+                "org.log:log-parent:1.6", """
+                        <project><properties><access.version>2.0.1</access.version></properties></project>""",
+                "org.log:log-core:1.6", """
+                        <project><artifactId>log-core</artifactId></project>""");
+        PomReader.PomSource source = (group, name, version) -> poms.get(group + ":" + name + ":" + version);
+
+        PomReader.Facts relocated = PomReader.facts("org.log", "log-access", "1.6", source);
+        assertTrue(relocated.pomOnly());
+        assertFalse(relocated.bom());
+        assertEquals("org.log.access:log-access-common:2.0.1", relocated.relocation());
+
+        PomReader.Facts jar = PomReader.facts("org.log", "log-core", "1.6", source);
+        assertFalse(jar.pomOnly());
+        assertNull(jar.relocation());
+        assertNull(PomReader.facts("org.log", "unknown", "1.6", source));
     }
 
     @Test
     void bomManagedModules_isUnknownWhenAnImportedPomIsMissing() {
-        BomManagedModules.PomSource source = (group, name, version) -> name.equals("bom") ? """
+        PomReader.PomSource source = (group, name, version) -> name.equals("bom") ? """
                 <project><dependencyManagement><dependencies>
                   <dependency><groupId>org.x</groupId><artifactId>missing-bom</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency>
                 </dependencies></dependencyManagement></project>""" : null;
 
-        assertNull(BomManagedModules.resolve("org.x", "bom", "1", source));
-        assertNull(BomManagedModules.resolve("org.x", "unknown", "1", source));
+        assertNull(PomReader.resolve("org.x", "bom", "1", source));
+        assertNull(PomReader.resolve("org.x", "unknown", "1", source));
     }
 
     @Test
     void interpolate_resolvesNestedPlaceholders() {
         Map<String, String> properties = Map.of("a", "${b}-x", "b", "1.0");
-        assertEquals("1.0-x", BomManagedModules.interpolate("${a}", properties));
-        assertNull(BomManagedModules.interpolate("${unknown}", properties));
+        assertEquals("1.0-x", PomReader.interpolate("${a}", properties));
+        assertNull(PomReader.interpolate("${unknown}", properties));
     }
 
     @Test

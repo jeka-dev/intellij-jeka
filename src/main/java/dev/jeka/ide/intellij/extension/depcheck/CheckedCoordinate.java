@@ -9,11 +9,16 @@ package dev.jeka.ide.intellij.extension.depcheck;
  * @param versionStart the offset of the version in the coordinate text, or -1 when {@code version} is null
  * @param pom          true when the coordinate is declared with the pom type ({@code @pom} or {@code ::pom:}),
  *                     which JeKa needs to import it as a BOM
+ * @param plain        true for a plain {@code group:name:version}, which designates the main artifact (jar...)
  */
-record CheckedCoordinate(String moduleId, String version, int versionStart, boolean pom) {
+record CheckedCoordinate(String moduleId, String version, int versionStart, boolean pom, boolean plain) {
 
     CheckedCoordinate(String moduleId, String version, int versionStart) {
-        this(moduleId, version, versionStart, false);
+        this(moduleId, version, versionStart, false, false);
+    }
+
+    CheckedCoordinate(String moduleId, String version, int versionStart, boolean pom) {
+        this(moduleId, version, versionStart, pom, false);
     }
 
     private static final String AT_POM = "@pom";
@@ -50,7 +55,7 @@ record CheckedCoordinate(String moduleId, String version, int versionStart, bool
         if (!isCheckableVersion(version)) {
             return new CheckedCoordinate(moduleId, null, -1, pom);
         }
-        return new CheckedCoordinate(moduleId, version, base.lastIndexOf(':') + 1, pom);
+        return new CheckedCoordinate(moduleId, version, base.lastIndexOf(':') + 1, pom, !pom && parts.length == 3);
     }
 
     /**

@@ -11,7 +11,7 @@ class DependencyCoordinateCheckTest {
 
     @Test
     void parse_extractsModuleAndVersion() {
-        assertEquals(new CheckedCoordinate("org.foo:bar", "1.0", 12), CheckedCoordinate.parse("org.foo:bar:1.0"));
+        assertEquals(new CheckedCoordinate("org.foo:bar", "1.0", 12, false, true), CheckedCoordinate.parse("org.foo:bar:1.0"));
         assertEquals(new CheckedCoordinate("org.foo:bar", "1.0", 12, true), CheckedCoordinate.parse("org.foo:bar:1.0@pom"));
         assertEquals(new CheckedCoordinate("org.foo:bar", "1.0", 17), CheckedCoordinate.parse("org.foo:bar:jdk8:1.0"));
         assertEquals(new CheckedCoordinate("org.foo:bar", "1.0", 17, true), CheckedCoordinate.parse("org.foo:bar::pom:1.0"));

@@ -19,10 +19,11 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Computes the modules whose version a BOM manages, from its POM: its dependencyManagement entries, those inherited
- * from its parent POMs and those of the BOMs it imports, with their {@code ${...}} properties interpolated.
+ * Reads what the dependency checks need from POMs: the modules whose version a BOM manages (its dependencyManagement
+ * entries, those inherited from its parent POMs and those of the BOMs it imports, with their {@code ${...}}
+ * properties interpolated), and the packaging and relocation of a module.
  */
-final class BomManagedModules {
+final class PomReader {
 
     /**
      * Fetches the content of a POM, or returns null when it can't be found or fetched.
@@ -38,7 +39,77 @@ final class BomManagedModules {
     private record Pom(Map<String, String> properties, Set<String> managed) {
     }
 
-    private BomManagedModules() {
+    /**
+     * @param packaging  the packaging of the module, "jar" by default
+     * @param bom        true when the module is a BOM: pom-packaged with a dependencyManagement section
+     * @param relocation the {@code group:name:version} the module is relocated to, or null
+     */
+    record Facts(String packaging, boolean bom, String relocation) {
+
+        /** Returns true when the module has no main artifact (jar...), only a POM. */
+        boolean pomOnly() {
+            return "pom".equals(packaging);
+        }
+    }
+
+    private PomReader() {
+    }
+
+    /**
+     * Returns the facts of the given module version, or null when its POM can't be fetched or read.
+     */
+    static Facts facts(String group, String name, String version, PomSource source) {
+        String xml = source.fetch(group, name, version);
+        Element root = xml == null ? null : parse(xml);
+        if (root == null) {
+            return null;
+        }
+        String packaging = childText(root, "packaging");
+        packaging = packaging == null ? "jar" : packaging;
+        boolean bom = "pom".equals(packaging) && child(root, "dependencyManagement") != null;
+        Element distributionManagement = child(root, "distributionManagement");
+        Element relocation = distributionManagement == null ? null : child(distributionManagement, "relocation");
+        String relocated = null;
+        if (relocation != null) {
+            Map<String, String> properties = properties(root, group, name, version, source);
+            relocated = orDefault(interpolate(childText(relocation, "groupId"), properties), group) + ":"
+                    + orDefault(interpolate(childText(relocation, "artifactId"), properties), name) + ":"
+                    + orDefault(interpolate(childText(relocation, "version"), properties), version);
+        }
+        return new Facts(packaging, bom, relocated);
+    }
+
+    // The properties of a POM, including those of its parents when they can be fetched.
+    private static Map<String, String> properties(Element root, String group, String name, String version,
+                                                  PomSource source) {
+        Map<String, String> result = new HashMap<>();
+        Element parent = child(root, "parent");
+        if (parent != null) {
+            Pom parentPom = resolve(childText(parent, "groupId"), childText(parent, "artifactId"),
+                    childText(parent, "version"), source, 1, new HashMap<>());
+            if (parentPom != null) {
+                result.putAll(parentPom.properties());
+            }
+        }
+        addOwnProperties(result, root, group, name, version);
+        return result;
+    }
+
+    private static void addOwnProperties(Map<String, String> properties, Element root, String group, String name,
+                                         String version) {
+        Element propertiesElement = child(root, "properties");
+        if (propertiesElement != null) {
+            for (Element property : children(propertiesElement)) {
+                properties.put(property.getTagName(), property.getTextContent().trim());
+            }
+        }
+        properties.put("project.groupId", group);
+        properties.put("project.artifactId", name);
+        properties.put("project.version", version);
+    }
+
+    private static String orDefault(String value, String defaultValue) {
+        return value == null || value.isBlank() ? defaultValue : value;
     }
 
     /**
@@ -48,15 +119,6 @@ final class BomManagedModules {
     static Set<String> resolve(String group, String name, String version, PomSource source) {
         Pom pom = resolve(group, name, version, source, 0, new HashMap<>());
         return pom == null ? null : pom.managed();
-    }
-
-    /**
-     * Tells whether the given POM is a BOM: pom-packaged with a dependencyManagement section.
-     */
-    static boolean isBom(String pomXml) {
-        Element root = parse(pomXml);
-        return root != null && "pom".equals(childText(root, "packaging"))
-                && child(root, "dependencyManagement") != null;
     }
 
     private static Pom resolve(String group, String name, String version, PomSource source, int depth,
@@ -93,15 +155,7 @@ final class BomManagedModules {
             properties.putAll(parentPom.properties());
             managed.addAll(parentPom.managed());
         }
-        Element propertiesElement = child(root, "properties");
-        if (propertiesElement != null) {
-            for (Element property : children(propertiesElement)) {
-                properties.put(property.getTagName(), property.getTextContent().trim());
-            }
-        }
-        properties.put("project.groupId", group);
-        properties.put("project.artifactId", name);
-        properties.put("project.version", version);
+        addOwnProperties(properties, root, group, name, version);
 
         Element dependencyManagement = child(root, "dependencyManagement");
         Element dependencies = dependencyManagement == null ? null : child(dependencyManagement, "dependencies");

@@ -29,9 +29,9 @@ final class RepoModuleLookup {
 
     private static final Map<String, Entry> CACHE = new ConcurrentHashMap<>();
 
-    private static final Map<String, BomEntry> BOM_CACHE = new ConcurrentHashMap<>();
+    private static final Map<String, FactsEntry> FACTS_CACHE = new ConcurrentHashMap<>();
 
-    private record BomEntry(Boolean bom, long time) {
+    private record FactsEntry(PomReader.Facts facts, long time) {
     }
 
     private static final Map<String, ManagedEntry> MANAGED_CACHE = new ConcurrentHashMap<>();
@@ -77,21 +77,21 @@ final class RepoModuleLookup {
     }
 
     /**
-     * Tells whether the given module version is a BOM: a pom-packaged module with a dependencyManagement section.
-     * Returns null when it can't be told, because its POM could not be fetched.
+     * Returns the packaging, BOM nature and relocation of the given module version, read from its POM.
+     * Returns null when they can't be told, because its POM could not be fetched.
      */
-    static Boolean isBom(JkRepoSet repos, String moduleId, String version) {
+    static PomReader.Facts pomFacts(JkRepoSet repos, String moduleId, String version) {
         String key = repoKey(repos) + "|" + moduleId + ":" + version;
         long now = System.currentTimeMillis();
-        BomEntry entry = BOM_CACHE.get(key);
-        if (entry != null && now - entry.time < (entry.bom != null ? TTL_MILLIS : INCOMPLETE_TTL_MILLIS)) {
-            return entry.bom;
+        FactsEntry entry = FACTS_CACHE.get(key);
+        if (entry != null && now - entry.time < (entry.facts != null ? TTL_MILLIS : INCOMPLETE_TTL_MILLIS)) {
+            return entry.facts;
         }
         int colon = moduleId.indexOf(':');
-        String pom = fetchPom(repos, moduleId.substring(0, colon), moduleId.substring(colon + 1), version);
-        Boolean bom = pom == null ? null : BomManagedModules.isBom(pom);
-        BOM_CACHE.put(key, new BomEntry(bom, now));
-        return bom;
+        PomReader.Facts facts = PomReader.facts(moduleId.substring(0, colon), moduleId.substring(colon + 1),
+                version, (group, name, pomVersion) -> fetchPom(repos, group, name, pomVersion));
+        FACTS_CACHE.put(key, new FactsEntry(facts, now));
+        return facts;
     }
 
     /**
@@ -106,7 +106,7 @@ final class RepoModuleLookup {
             return entry.modules;
         }
         int colon = moduleId.indexOf(':');
-        Set<String> modules = BomManagedModules.resolve(moduleId.substring(0, colon), moduleId.substring(colon + 1),
+        Set<String> modules = PomReader.resolve(moduleId.substring(0, colon), moduleId.substring(colon + 1),
                 version, (group, name, pomVersion) -> fetchPom(repos, group, name, pomVersion));
         MANAGED_CACHE.put(key, new ManagedEntry(modules, now));
         return modules;

@@ -87,11 +87,13 @@ public class DependencyCoordinateAnnotator
 
     /**
      * @param appendAtPom true when '@pom' can be appended at the end of the range to fix the problem
+     * @param replacement a text to replace the range with to fix the problem, or null
      */
-    record Problem(TextRange range, String message, HighlightSeverity severity, boolean appendAtPom) {
+    record Problem(TextRange range, String message, HighlightSeverity severity, boolean appendAtPom,
+                   String replacement) {
 
         Problem(TextRange range, String message) {
-            this(range, message, HighlightSeverity.ERROR, false);
+            this(range, message, HighlightSeverity.ERROR, false, null);
         }
     }
 
@@ -152,11 +154,16 @@ public class DependencyCoordinateAnnotator
                         + "': it is neither set in the [version] section nor managed by a BOM imported there "
                         + "with @pom"));
             } else if (candidate.inVersionSection() && !coordinate.pom() && coordinate.version() != null
-                    && Boolean.TRUE.equals(RepoModuleLookup.isBom(repos, coordinate.moduleId(), coordinate.version()))) {
+                    && isBom(repos, coordinate)) {
                 // Legal, but suspicious: the BOM's managed versions are not imported.
                 problems.add(new Problem(candidate.range(), "This only sets the version of '"
                         + coordinate.moduleId() + "' itself. As it is a BOM, add @pom to import the versions "
-                        + "it manages.", HighlightSeverity.WEAK_WARNING, true));
+                        + "it manages.", HighlightSeverity.WEAK_WARNING, true, null));
+            } else if (coordinate.plain() && !candidate.inVersionSection() && !candidate.versionOnly()) {
+                Problem problem = pomOnlyProblem(candidate, repos);
+                if (problem != null) {
+                    problems.add(problem);
+                }
             }
         }
         return problems;
@@ -176,6 +183,9 @@ public class DependencyCoordinateAnnotator
                     .range(problem.range());
             if (problem.appendAtPom()) {
                 builder = builder.withFix(new AppendAtPomFix(problem.range().getEndOffset()));
+            }
+            if (problem.replacement() != null) {
+                builder = builder.withFix(new ReplaceCoordinateFix(problem.range(), problem.replacement()));
             }
             builder.create();
         }
@@ -221,6 +231,29 @@ public class DependencyCoordinateAnnotator
             }
         }
         return result;
+    }
+
+    private static boolean isBom(JkRepoSet repos, CheckedCoordinate coordinate) {
+        PomReader.Facts facts = RepoModuleLookup.pomFacts(repos, coordinate.moduleId(), coordinate.version());
+        return facts != null && facts.bom();
+    }
+
+    // A plain coordinate designates the main artifact, which a pom-packaged module (relocated module, BOM...)
+    // doesn't have, so that its resolution fails.
+    private static Problem pomOnlyProblem(Candidate candidate, JkRepoSet repos) {
+        CheckedCoordinate coordinate = candidate.coordinate();
+        PomReader.Facts facts = RepoModuleLookup.pomFacts(repos, coordinate.moduleId(), coordinate.version());
+        if (facts == null || !facts.pomOnly()) {
+            return null;
+        }
+        String declared = coordinate.moduleId() + ":" + coordinate.version();
+        if (facts.relocation() != null) {
+            return new Problem(candidate.range(), "'" + declared + "' has been relocated to '" + facts.relocation()
+                    + "': it has no jar, only a POM", HighlightSeverity.ERROR, false, facts.relocation());
+        }
+        String hint = facts.bom() ? " It is a BOM: add @pom to import the versions it manages." : "";
+        return new Problem(candidate.range(), "'" + declared + "' has no jar, only a POM." + hint,
+                HighlightSeverity.ERROR, facts.bom(), null);
     }
 
     // Returns false only when it is sure that no version is provided.
