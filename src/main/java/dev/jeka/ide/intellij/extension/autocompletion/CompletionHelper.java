@@ -160,8 +160,9 @@ public class CompletionHelper {
                 try {
                     if (versionSearch) {
                         String moduleId = extractModuleId(item);
+                        String base = versionSearchBase(item);
                         suggests = repo.findVersionsOf(moduleId).stream()
-                                .map(version -> item + version)
+                                .map(version -> base + version)
                                 .toList();
                     } else {
                         suggests = JkCoordinateSearch.of(repo)
@@ -184,7 +185,7 @@ public class CompletionHelper {
         List<LookupElementBuilder> result = new LinkedList<>();
         for (String suggest : suggests) {
             LookupElementBuilder lookupElementBuilder = LookupElementBuilder
-                    .create(sanitizeSuggest(item, suggest))
+                    .create(suggest)
                     .withIcon(AllIcons.Nodes.PpLibFolder);
             result.add(lookupElementBuilder);
         }
@@ -255,12 +256,12 @@ public class CompletionHelper {
         return result;
     }
 
-    private static String sanitizeSuggest(String searchItem, String rawSuggest) {
-        if (JkUtilsString.countOccurrence(searchItem, ':') <= 2) {
-            return rawSuggest;
-        }
-        String version = JkUtilsString.substringAfterLast(rawSuggest, ":");
-        return searchItem + version;
+    /**
+     * Returns the part of a version search that precedes the version, e.g. {@code group:name:} for
+     * {@code group:name:4.1}, so that a partly typed version is replaced rather than prepended.
+     */
+    static String versionSearchBase(String item) {
+        return item.substring(0, item.lastIndexOf(':') + 1);
     }
 
     static boolean isVersionSearch(String item) {
