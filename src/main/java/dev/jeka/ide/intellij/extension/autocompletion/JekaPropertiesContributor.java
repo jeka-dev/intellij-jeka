@@ -136,7 +136,7 @@ public class JekaPropertiesContributor extends CompletionContributor {
             suggestKey("", "jeka.version=", "Version of JeKa to use for this base dir");
             suggestKey("", "jeka.distrib.location=", "File system location of the JeKa distrib to use");
             suggestKey("", "jeka.kbean.default=", "KBean to use when omitting KBean prefixes");
-            suggestKey("", "jeka.java.version=", "Java version to compile build and regular (e.g. 8, 11, 14, 17,...)");
+            suggestKey("", "jeka.java.version=", "Java version to compile build and regular code (e.g. 17, 21, 25,...)");
             suggestKey("", "jeka.java.distrib=", "Java distrib (e.g. corretto, temurin, graalvm, ...)");
             suggestKey("", "jeka.kotlin.version=", "Kotlin version to compile build and regular code");
             suggestKey("", "jeka.classpath=", "Space separated list of dependencies to add to classpath");
@@ -170,9 +170,9 @@ public class JekaPropertiesContributor extends CompletionContributor {
             suggestKey("sonar.", "analysis.xxx=", "Custom key/value pair to insert in analysis.");
             suggestKey("sonar.", "language=", "The language used by the project to analyse (java, javascript,.....");
 
-            suggestValues("jeka.java.version", "21", "17", "11", "8");
+            // LTS versions, the newest first
+            suggestValues("jeka.java.version", "25", "21", "17", "11", "8");
             suggestValues("jeka.java.distrib", "temurin", "openjdk", "graalvm", "corretto");
-            suggestValues("jeka.java.version", "21", "17", "11", "8");
             suggestValues("jeka.ide.skip-sync", "true", "false");
             suggestValuesWithVersions("jeka.kotlin.version", "org.jetbrains.kotlin:kotlin-stdlib", 200);
             suggestValuesWithVersions("jeka.version", "dev.jeka:jeka-core", 60);
