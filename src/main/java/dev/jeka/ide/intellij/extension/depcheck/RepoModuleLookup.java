@@ -5,8 +5,6 @@ import dev.jeka.core.api.depmanagement.JkRepo;
 import dev.jeka.core.api.depmanagement.JkRepoSet;
 import dev.jeka.core.api.http.JkHttpRequest;
 import dev.jeka.core.api.http.JkHttpResponse;
-import dev.jeka.core.api.marshalling.xml.JkDomDocument;
-import dev.jeka.core.api.marshalling.xml.JkDomElement;
 
 import java.util.Collections;
 import java.util.HashMap;
@@ -34,6 +32,11 @@ final class RepoModuleLookup {
     private static final Map<String, BomEntry> BOM_CACHE = new ConcurrentHashMap<>();
 
     private record BomEntry(Boolean bom, long time) {
+    }
+
+    private static final Map<String, ManagedEntry> MANAGED_CACHE = new ConcurrentHashMap<>();
+
+    private record ManagedEntry(Set<String> modules, long time) {
     }
 
     private record Entry(Result result, long time) {
@@ -84,15 +87,36 @@ final class RepoModuleLookup {
         if (entry != null && now - entry.time < (entry.bom != null ? TTL_MILLIS : INCOMPLETE_TTL_MILLIS)) {
             return entry.bom;
         }
-        Boolean bom = queryBom(repos, moduleId, version);
+        int colon = moduleId.indexOf(':');
+        String pom = fetchPom(repos, moduleId.substring(0, colon), moduleId.substring(colon + 1), version);
+        Boolean bom = pom == null ? null : BomManagedModules.isBom(pom);
         BOM_CACHE.put(key, new BomEntry(bom, now));
         return bom;
     }
 
-    private static Boolean queryBom(JkRepoSet repos, String moduleId, String version) {
+    /**
+     * Returns the {@code group:name} of the modules managed by the given BOM, or null when it can't be told
+     * because a POM could not be fetched.
+     */
+    static Set<String> managedModules(JkRepoSet repos, String moduleId, String version) {
+        String key = repoKey(repos) + "|" + moduleId + ":" + version;
+        long now = System.currentTimeMillis();
+        ManagedEntry entry = MANAGED_CACHE.get(key);
+        if (entry != null && now - entry.time < (entry.modules != null ? TTL_MILLIS : INCOMPLETE_TTL_MILLIS)) {
+            return entry.modules;
+        }
         int colon = moduleId.indexOf(':');
-        String group = moduleId.substring(0, colon);
-        String name = moduleId.substring(colon + 1);
+        Set<String> modules = BomManagedModules.resolve(moduleId.substring(0, colon), moduleId.substring(colon + 1),
+                version, (group, name, pomVersion) -> fetchPom(repos, group, name, pomVersion));
+        MANAGED_CACHE.put(key, new ManagedEntry(modules, now));
+        return modules;
+    }
+
+    // Returns the content of the POM from the first repository having it, or null.
+    private static String fetchPom(JkRepoSet repos, String group, String name, String version) {
+        if (group == null || name == null || version == null) {
+            return null;
+        }
         String path = group.replace('.', '/') + "/" + name + "/" + version + "/" + name + "-" + version + ".pom";
         for (JkRepo repo : repos.getRepos()) {
             if (repo.isIvyRepo()) {
@@ -107,13 +131,12 @@ final class RepoModuleLookup {
                 JkHttpResponse response = JkHttpRequest.of(repo.getUrl() + "/" + path)
                         .addHeaders(headers)
                         .execute();
-                if (response.isError()) {
-                    continue;
+                if (!response.isError()) {
+                    return response.getBody();
                 }
-                JkDomElement root = JkDomDocument.parse(response.getBody()).root();
-                return "pom".equals(root.get("packaging").text()) && root.get("dependencyManagement").exist();
             } catch (RuntimeException e) {
-                LOGGER.debug("Fail to fetch the POM of " + moduleId + ":" + version + " from " + repo.getUrl(), e);
+                LOGGER.debug("Fail to fetch the POM of " + group + ":" + name + ":" + version
+                        + " from " + repo.getUrl(), e);
             }
         }
         return null;

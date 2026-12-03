@@ -35,7 +35,9 @@ record CheckedCoordinate(String moduleId, String version, int versionStart, bool
             return null;
         }
         String[] parts = base.split(":", -1);
-        if (parts.length < 2 || parts.length > 5 || parts[0].isBlank() || parts[1].isBlank()) {
+        // A '*' is a wildcard of the [version] section, matching several modules.
+        if (parts.length < 2 || parts.length > 5 || parts[0].isBlank() || parts[1].isBlank()
+                || parts[1].contains("*")) {
             return null;
         }
         String moduleId = parts[0] + ":" + parts[1];
@@ -49,6 +51,16 @@ record CheckedCoordinate(String moduleId, String version, int versionStart, bool
             return new CheckedCoordinate(moduleId, null, -1, pom);
         }
         return new CheckedCoordinate(moduleId, version, base.lastIndexOf(':') + 1, pom);
+    }
+
+    /**
+     * Returns true when the coordinate text declares no version at all, as {@code group:name}, so that
+     * the version must be provided elsewhere.
+     */
+    static boolean hasNoVersion(String text) {
+        String base = text.endsWith(AT_POM) ? text.substring(0, text.length() - AT_POM.length()) : text;
+        String[] parts = base.split(":", -1);
+        return parts.length == 2 || parts[parts.length - 1].isBlank();
     }
 
     private static boolean isCheckableVersion(String version) {

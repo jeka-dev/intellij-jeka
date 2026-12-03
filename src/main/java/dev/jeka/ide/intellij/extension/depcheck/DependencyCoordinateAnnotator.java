@@ -41,12 +41,15 @@ import org.jetbrains.kotlin.psi.KtTypeReference;
 import org.jetbrains.kotlin.psi.ValueArgument;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -59,39 +62,46 @@ public class DependencyCoordinateAnnotator
 
     private static final String DEPS_FILE = "jeka.project.deps";
 
-    private static final String VERSION_SECTION = "version";
-
     /**
      * @param versionOnly      true when the text is only a version, whose module comes from elsewhere
      *                         (a {@code @JkDepSuggest} hint): only the version is then reported
      * @param inVersionSection true for a coordinate of the [version] section of a jeka.project.deps file,
      *                         where a BOM must be declared with {@code @pom} to be imported
+     * @param versionless      true for a dependency of a jeka.project.deps file declared without version,
+     *                         which the [version] section must then provide
      */
-    record Candidate(TextRange range, CheckedCoordinate coordinate, boolean versionOnly, boolean inVersionSection) {
+    record Candidate(TextRange range, CheckedCoordinate coordinate, boolean versionOnly, boolean inVersionSection,
+                     boolean versionless) {
 
         Candidate(TextRange range, CheckedCoordinate coordinate) {
-            this(range, coordinate, false, false);
+            this(range, coordinate, false, false, false);
         }
     }
 
-    record Info(Path baseDir, List<Candidate> candidates) {
+    /**
+     * @param declaredVersions the versions declared in the [version] section, for a jeka.project.deps file,
+     *                         without those of the parent files; null for other files
+     */
+    record Info(Path baseDir, List<Candidate> candidates, DeclaredVersions declaredVersions) {
     }
 
     /**
      * @param appendAtPom true when '@pom' can be appended at the end of the range to fix the problem
      */
-    record Problem(TextRange range, String message, boolean appendAtPom) {
+    record Problem(TextRange range, String message, HighlightSeverity severity, boolean appendAtPom) {
 
         Problem(TextRange range, String message) {
-            this(range, message, false);
+            this(range, message, HighlightSeverity.ERROR, false);
         }
     }
 
     @Override
     public @Nullable Info collectInformation(@NotNull PsiFile file) {
         final List<Candidate> candidates;
+        DeclaredVersions declaredVersions = null;
         if (DEPS_FILE.equals(file.getName())) {
             candidates = inDepsFile(file.getText());
+            declaredVersions = DeclaredVersions.parse(file.getText());
         } else if (file instanceof PsiJavaFile) {
             candidates = inJavaFile(file);
         } else if (file instanceof KtFile) {
@@ -103,7 +113,7 @@ public class DependencyCoordinateAnnotator
             return null;
         }
         Path baseDir = baseDir(file);
-        return baseDir == null ? null : new Info(baseDir, candidates);
+        return baseDir == null ? null : new Info(baseDir, candidates, declaredVersions);
     }
 
     @Override
@@ -119,6 +129,8 @@ public class DependencyCoordinateAnnotator
                 .map(String::valueOf)
                 .collect(Collectors.joining(", "));
         Map<String, RepoModuleLookup.Result> results = new HashMap<>();
+        DeclaredVersions declaredVersions = info.declaredVersions() == null ? null
+                : withParentFiles(info.declaredVersions(), info.baseDir());
         List<Problem> problems = new ArrayList<>();
         for (Candidate candidate : info.candidates()) {
             ProgressManager.checkCanceled();
@@ -134,12 +146,17 @@ public class DependencyCoordinateAnnotator
                         coordinate.version().length());
                 problems.add(new Problem(versionRange, "Version '" + coordinate.version() + "' of '"
                         + coordinate.moduleId() + "' not found in the download repositories (" + repoUrls + ")"));
+            } else if (candidate.versionless() && declaredVersions != null
+                    && !versionMaybeProvided(declaredVersions, coordinate.moduleId(), repos)) {
+                problems.add(new Problem(candidate.range(), "No version for '" + coordinate.moduleId()
+                        + "': it is neither set in the [version] section nor managed by a BOM imported there "
+                        + "with @pom"));
             } else if (candidate.inVersionSection() && !coordinate.pom() && coordinate.version() != null
                     && Boolean.TRUE.equals(RepoModuleLookup.isBom(repos, coordinate.moduleId(), coordinate.version()))) {
-                String declared = coordinate.moduleId() + ":" + coordinate.version();
-                problems.add(new Problem(candidate.range(), "'" + coordinate.moduleId() + "' is a BOM: declare it as '"
-                        + declared + "@pom' to import the versions it manages. Without @pom, it only sets the "
-                        + "version of '" + coordinate.moduleId() + "' itself.", true));
+                // Legal, but suspicious: the BOM's managed versions are not imported.
+                problems.add(new Problem(candidate.range(), "This only sets the version of '"
+                        + coordinate.moduleId() + "' itself. As it is a BOM, add @pom to import the versions "
+                        + "it manages.", HighlightSeverity.WEAK_WARNING, true));
             }
         }
         return problems;
@@ -155,7 +172,7 @@ public class DependencyCoordinateAnnotator
             if (problem.range().getEndOffset() > length) {
                 continue;
             }
-            AnnotationBuilder builder = holder.newAnnotation(HighlightSeverity.ERROR, problem.message())
+            AnnotationBuilder builder = holder.newAnnotation(problem.severity(), problem.message())
                     .range(problem.range());
             if (problem.appendAtPom()) {
                 builder = builder.withFix(new AppendAtPomFix(problem.range().getEndOffset()));
@@ -171,30 +188,57 @@ public class DependencyCoordinateAnnotator
      */
     static List<Candidate> inDepsFile(String text) {
         List<Candidate> result = new ArrayList<>();
-        String section = "";
-        int lineStart = 0;
-        while (lineStart <= text.length()) {
-            int lineEnd = text.indexOf('\n', lineStart);
-            if (lineEnd < 0) {
-                lineEnd = text.length();
+        for (DepsFileEntries.Entry entry : DepsFileEntries.of(text)) {
+            String entryText = entry.text();
+            if (entryText.startsWith("!") || entryText.startsWith("-")) {
+                continue;
             }
-            String line = text.substring(lineStart, lineEnd);
-            int hash = line.indexOf('#');
-            String content = hash >= 0 ? line.substring(0, hash) : line;
-            String trimmed = content.trim();
-            if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
-                section = trimmed.substring(1, trimmed.length() - 1);
-            } else if (!trimmed.isEmpty() && !trimmed.startsWith("!") && !trimmed.startsWith("-")) {
-                CheckedCoordinate coordinate = CheckedCoordinate.parse(trimmed);
-                if (coordinate != null) {
-                    int start = lineStart + content.indexOf(trimmed);
-                    result.add(new Candidate(TextRange.from(start, trimmed.length()), coordinate,
-                            false, VERSION_SECTION.equals(section)));
-                }
+            CheckedCoordinate coordinate = CheckedCoordinate.parse(entryText);
+            if (coordinate != null) {
+                boolean versionless = !entry.inVersionSection() && CheckedCoordinate.hasNoVersion(entryText);
+                result.add(new Candidate(TextRange.from(entry.start(), entryText.length()), coordinate,
+                        false, entry.inVersionSection(), versionless));
             }
-            lineStart = lineEnd + 1;
         }
         return result;
+    }
+
+    /**
+     * Adds the [version] sections of the jeka.project.deps files of the parent dirs, which JeKa reads too.
+     */
+    private static DeclaredVersions withParentFiles(DeclaredVersions declaredVersions, Path baseDir) {
+        DeclaredVersions result = declaredVersions;
+        Path dir = baseDir.getParent();
+        for (int i = 0; dir != null && i < 10; i++, dir = dir.getParent()) {
+            Path parentFile = dir.resolve(DEPS_FILE);
+            if (!Files.isRegularFile(parentFile)) {
+                break;
+            }
+            try {
+                result = result.and(DeclaredVersions.parse(Files.readString(parentFile)));
+            } catch (IOException | RuntimeException e) {
+                return result.and(new DeclaredVersions(Set.of(), List.of(), List.of(), true));
+            }
+        }
+        return result;
+    }
+
+    // Returns false only when it is sure that no version is provided.
+    private static boolean versionMaybeProvided(DeclaredVersions declaredVersions, String moduleId, JkRepoSet repos) {
+        if (declaredVersions.uncertain() || declaredVersions.sets(moduleId)) {
+            return true;
+        }
+        boolean unknown = false;
+        for (DeclaredVersions.Bom bom : declaredVersions.boms()) {
+            ProgressManager.checkCanceled();
+            Set<String> managed = RepoModuleLookup.managedModules(repos, bom.moduleId(), bom.version());
+            if (managed == null) {
+                unknown = true;
+            } else if (managed.contains(moduleId)) {
+                return true;
+            }
+        }
+        return unknown;
     }
 
     private static List<Candidate> inJavaFile(PsiFile file) {
@@ -297,7 +341,7 @@ public class DependencyCoordinateAnnotator
                 if (coordinate != null && coordinate.version() != null
                         && coordinate.versionStart() == suggest.hint().length()) {
                     result.add(new Candidate(range,
-                            new CheckedCoordinate(coordinate.moduleId(), coordinate.version(), 0), true, false));
+                            new CheckedCoordinate(coordinate.moduleId(), coordinate.version(), 0), true, false, false));
                 }
             } else {
                 CheckedCoordinate coordinate = CheckedCoordinate.parse(text);
