@@ -27,6 +27,8 @@
             <li>Shortcuts to run/debug JeKa Methods within IDE</li>
             <li>Run Configurations</li>
             <li>Tool Window providing KBean exploration and dependency trees</li>
+            <li>Dependency coordinates checked against the download repositories, in jeka.project.deps,
+                @JkDep, //DEPS and @JkDepSuggest strings</li>
       </ul>
       <br/>
        Code completion features:
@@ -43,6 +45,23 @@
 
     <change-notes>
     <![CDATA[
+       <b>2612.1.0</b>
+       <ul>
+        <li>Dependency coordinates of <i>jeka.project.deps</i>, <i>@JkDep</i> (Java and Kotlin), <i>//DEPS</i>
+            and <i>@JkDepSuggest</i> strings are checked against the download repositories: unknown modules
+            or versions, and modules having no jar (as relocated ones), are flagged as errors</li>
+        <li>In <i>jeka.project.deps</i>, dependencies whose version is neither set in the <i>[version]</i>
+            section nor managed by a BOM imported there are flagged, and BOMs declared without <i>@pom</i>
+            are hinted</li>
+        <li>Quick fixes to add <i>@pom</i> to a BOM, or to replace a relocated module</li>
+        <li>Dependency completion replaces the whole coordinate, including a partly typed version,
+            and suggests <i>@pom</i> for BOMs</li>
+        <li>Version suggestions are ordered from the newest, for dependencies, <i>jeka.version</i>
+            and <i>jeka.kotlin.version</i>, and <i>jeka.java.version</i> suggests 25</li>
+        <li>Dependency resolution errors of the Jeka tool window can be copied</li>
+        <li>Only the names of recent JeKa versions are supported: <i>jeka.project.deps</i>,
+            <i>@JkDep</i>, <i>jeka.classpath</i> and <i>jeka.kbean.default</i></li>
+      </ul>
        <b>2611.3.0</b>
        <ul>
         <li>JeKa is a build system of the <i>Java</i> and <i>Kotlin</i> new project wizards, beside Maven and Gradle</li>
