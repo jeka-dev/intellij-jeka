@@ -158,6 +158,9 @@
         <externalAnnotator
                 language="JAVA"
                 implementationClass="dev.jeka.ide.intellij.extension.depcheck.DependencyCoordinateAnnotator"/>
+        <externalAnnotator
+                language="kotlin"
+                implementationClass="dev.jeka.ide.intellij.extension.depcheck.DependencyCoordinateAnnotator"/>
 
 
         <configurationType implementation="dev.jeka.ide.intellij.extension.runconfiguration.JekaRunConfigurationType"/>

@@ -33,6 +33,11 @@ import dev.jeka.core.tool.JkExternalToolApi;
 import dev.jeka.ide.intellij.common.ModuleHelper;
 import dev.jeka.ide.intellij.common.PsiHelper;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.kotlin.psi.KtAnnotationEntry;
+import org.jetbrains.kotlin.psi.KtFile;
+import org.jetbrains.kotlin.psi.KtStringTemplateExpression;
+import org.jetbrains.kotlin.psi.KtTypeReference;
+import org.jetbrains.kotlin.psi.ValueArgument;
 import org.jetbrains.annotations.Nullable;
 
 import java.nio.file.Path;
@@ -44,8 +49,8 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
- * Underlines the dependency coordinates of {@code jeka.project.deps} files, {@code @JkDep} annotations,
- * {@code //DEPS} comments and {@code @JkDepSuggest} strings whose module or version can't be found in the download repositories.
+ * Underlines the dependency coordinates of {@code jeka.project.deps} files, {@code @JkDep} annotations and
+ * {@code //DEPS} comments (in Java and Kotlin) and Java {@code @JkDepSuggest} strings whose module or version can't be found in the download repositories.
  * The repositories are queried in the background, after the editor settles.
  */
 public class DependencyCoordinateAnnotator
@@ -77,6 +82,8 @@ public class DependencyCoordinateAnnotator
             candidates = inDepsFile(file.getText());
         } else if (file instanceof PsiJavaFile) {
             candidates = inJavaFile(file);
+        } else if (file instanceof KtFile) {
+            candidates = inKotlinFile(file);
         } else {
             return null;
         }
@@ -168,18 +175,7 @@ public class DependencyCoordinateAnnotator
 
     private static List<Candidate> inJavaFile(PsiFile file) {
         List<Candidate> result = new ArrayList<>();
-        CharSequence fileText = file.getViewProvider().getContents();
-        for (PsiComment comment : PsiTreeUtil.findChildrenOfType(file, PsiComment.class)) {
-            int start = comment.getTextRange().getStartOffset();
-            // JeKa only reads //DEPS comments starting a line.
-            if (start > 0 && fileText.charAt(start - 1) != '\n') {
-                continue;
-            }
-            Candidate candidate = inDepsComment(comment.getText(), start);
-            if (candidate != null) {
-                result.add(candidate);
-            }
-        }
+        addDepsComments(file, result);
         for (PsiAnnotation annotation : PsiTreeUtil.findChildrenOfType(file, PsiAnnotation.class)) {
             if (!JkDep.class.getName().equals(annotation.getQualifiedName())) {
                 continue;
@@ -200,6 +196,52 @@ public class DependencyCoordinateAnnotator
         }
         addJkDepSuggestStrings(file, result);
         return result;
+    }
+
+    private static List<Candidate> inKotlinFile(PsiFile file) {
+        List<Candidate> result = new ArrayList<>();
+        addDepsComments(file, result);
+        for (KtAnnotationEntry annotation : PsiTreeUtil.findChildrenOfType(file, KtAnnotationEntry.class)) {
+            // Matched by name, as JeKa's SourceParser reads @JkDep textually.
+            KtTypeReference type = annotation.getTypeReference();
+            String typeName = type == null ? "" : type.getText();
+            if (!typeName.equals(JkDep.class.getSimpleName()) && !typeName.equals(JkDep.class.getName())) {
+                continue;
+            }
+            List<? extends ValueArgument> arguments = annotation.getValueArguments();
+            if (arguments.size() != 1
+                    || !(arguments.get(0).getArgumentExpression() instanceof KtStringTemplateExpression template)) {
+                continue;
+            }
+            String literal = template.getText();
+            // Skip raw strings, templates and escapes, whose text offsets don't match their value.
+            if (literal.length() < 2 || literal.startsWith("\"\"\"") || !literal.startsWith("\"")
+                    || !literal.endsWith("\"") || literal.contains("$") || literal.contains("\\")) {
+                continue;
+            }
+            String text = literal.substring(1, literal.length() - 1);
+            CheckedCoordinate coordinate = CheckedCoordinate.parse(text);
+            if (coordinate != null) {
+                int start = template.getTextRange().getStartOffset() + 1;
+                result.add(new Candidate(TextRange.from(start, text.length()), coordinate));
+            }
+        }
+        return result;
+    }
+
+    private static void addDepsComments(PsiFile file, List<Candidate> result) {
+        CharSequence fileText = file.getViewProvider().getContents();
+        for (PsiComment comment : PsiTreeUtil.findChildrenOfType(file, PsiComment.class)) {
+            int start = comment.getTextRange().getStartOffset();
+            // JeKa only reads //DEPS comments starting a line.
+            if (start > 0 && fileText.charAt(start - 1) != '\n') {
+                continue;
+            }
+            Candidate candidate = inDepsComment(comment.getText(), start);
+            if (candidate != null) {
+                result.add(candidate);
+            }
+        }
     }
 
     /**
