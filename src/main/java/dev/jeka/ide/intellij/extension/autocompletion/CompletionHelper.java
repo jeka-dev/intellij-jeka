@@ -80,20 +80,35 @@ public class CompletionHelper {
     }
 
     /**
-     * Finds the dependency suggestions for the given prefix, preceded by its {@code @pom} variant when it has one.
-     * A '@' can only start the {@code @pom} suffix, so the repositories are not queried in that case.
+     * Finds the dependency suggestions for the given prefix, preceded by its {@code @pom} variant when it has one
+     * and its version exists. A '@' can only start the {@code @pom} suffix, so no other suggestion is searched
+     * in that case.
      */
     static List<LookupElementBuilder> findDependenciesVariantsWithAtPom(Module module, String prefix) {
         List<LookupElementBuilder> result = new LinkedList<>(prefix.contains("@")
                 ? List.of()
                 : findDependenciesVariants(module, prefix));
         String atPom = atPomVariant(prefix);
-        if (atPom != null) {
+        if (atPom != null && versionExists(module, atPom.substring(0, atPom.length() - AT_POM.length()))) {
             result.add(0, LookupElementBuilder.create(atPom)
                     .withIcon(AllIcons.Nodes.PpLibFolder)
                     .withTailText("  Import as BOM", true));
         }
         return result;
+    }
+
+    // The suggestions are capped at the newest versions, so the full version list is queried.
+    private static boolean versionExists(Module module, String coordinate) {
+        int lastColon = coordinate.lastIndexOf(':');
+        String moduleId = coordinate.substring(0, lastColon);
+        String version = coordinate.substring(lastColon + 1);
+        try {
+            Path rootDir = ModuleHelper.getModuleDirPath(module);
+            return JkExternalToolApi.getDownloadRepos(rootDir).findVersionsOf(moduleId).contains(version);
+        } catch (RuntimeException e) {
+            LOGGER.debug("Fail to fetch versions of " + moduleId, e);
+            return false;
+        }
     }
 
     static String trimmedPrefix(String fullText, int pos) {
